@@ -10,6 +10,7 @@ interface TokenPayload {
   role: UserRole;
   gymId: number | null;
   exp: number;
+  sessionVersion: number;
 }
 
 export interface AuthContext {
@@ -42,6 +43,7 @@ function decodeBase64Url(value: string): Buffer {
   return Buffer.from(value, "base64url");
 }
 
+
 function verifyToken(token: string): TokenPayload | null {
   try {
     const [encodedPayload, encodedSignature, ...rest] = token.split(".");
@@ -64,15 +66,35 @@ function verifyToken(token: string): TokenPayload | null {
       decodeBase64Url(encodedPayload).toString("utf8")
     ) as TokenPayload;
 
+    // Validar el contenido del token
     if (
-      typeof payload.id !== "number" ||
+      !payload ||
+      !Number.isSafeInteger(payload.id) ||
+      payload.id <= 0 ||
       typeof payload.email !== "string" ||
+      !payload.email.trim() ||
       !["superadmin", "admin", "trainer", "member"].includes(payload.role) ||
-      (payload.gymId !== null && typeof payload.gymId !== "number") ||
-      typeof payload.exp !== "number" ||
+      !Number.isSafeInteger(payload.sessionVersion) ||
+      payload.sessionVersion < 0 ||
+      !Number.isSafeInteger(payload.exp) ||
       payload.exp <= Math.floor(Date.now() / 1000)
     ) {
       return null;
+    }
+
+    // Validar la relación entre el rol y el gimnasio
+    if (payload.role === "superadmin") {
+      if (payload.gymId !== null) {
+        return null;
+      }
+    } else {
+      if (
+        payload.gymId === null ||
+        !Number.isSafeInteger(payload.gymId) ||
+        payload.gymId <= 0
+      ) {
+        return null;
+      }
     }
 
     return payload;
@@ -80,6 +102,7 @@ function verifyToken(token: string): TokenPayload | null {
     return null;
   }
 }
+
 
 function getBearerToken(req: Request): string | null {
   const authorization = req.header("authorization");
@@ -116,27 +139,31 @@ export async function authenticate(
     }
 
     const rows = await sql`
-      SELECT
-        u.id,
-        u.email,
-        u.role,
-        u.gym_id,
-        g.status AS gym_status
-      FROM users u
-      LEFT JOIN gyms g ON g.id = u.gym_id
-      WHERE u.id = ${payload.id}
-      LIMIT 1
-    `;
+  SELECT
+    u.id,
+    u.email,
+    u.role,
+    u.gym_id,
+    u.session_version,
+    g.status AS gym_status
+  FROM public.users u
+  LEFT JOIN public.gyms g ON g.id = u.gym_id
+  WHERE u.id = ${payload.id}
+    AND u.role = ${payload.role}
+    AND u.gym_id IS NOT DISTINCT FROM ${payload.gymId}::integer
+    AND u.session_version = ${payload.sessionVersion}
+  LIMIT 1
+`;
 
     const user = rows[0];
 
     if (!user) {
-      return res.status(401).json({
-        success: false,
-        code: "USER_NOT_FOUND",
-        error: "Usuario no encontrado.",
-      });
-    }
+  return res.status(401).json({
+    success: false,
+    code: "INVALID_SESSION",
+    error: "Sesión inválida o revocada. Volvé a iniciar sesión.",
+  });
+}
 
     const role = user.role as UserRole;
     if (!["superadmin", "admin", "trainer", "member"].includes(role)) {
@@ -183,11 +210,27 @@ export function getRequestGymId(
   if (!req.auth) return null;
 
   if (req.auth.role !== "superadmin") {
-    return req.auth.gymId;
+    const gymId = req.auth.gymId;
+
+    return typeof gymId === "number" &&
+      Number.isSafeInteger(gymId) &&
+      gymId > 0
+      ? gymId
+      : null;
+  }
+
+  if (
+    typeof explicitGymId !== "string" &&
+    typeof explicitGymId !== "number"
+  ) {
+    return null;
   }
 
   const parsed = Number(explicitGymId);
-  return Number.isFinite(parsed) && parsed > 0 ? parsed : null;
+
+  return Number.isSafeInteger(parsed) && parsed > 0
+    ? parsed
+    : null;
 }
 
 export function requireRole(...roles: UserRole[]) {

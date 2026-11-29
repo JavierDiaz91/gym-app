@@ -6,7 +6,7 @@ export interface SessionPayload {
   role: UserRole;
   gymId: number | null;
   exp: number;
-  sessionVersion?: number;
+  sessionVersion: number;
 }
 
 const SESSION_TTL_SECONDS = 60 * 60 * 24 * 7;
@@ -89,19 +89,34 @@ export async function verifySessionToken(
     ) as SessionPayload;
 
     if (
-      typeof payload.id !== "number" ||
-      typeof payload.email !== "string" ||
-      !["superadmin", "admin", "trainer", "member"].includes(payload.role) ||
-      (payload.gymId !== null && typeof payload.gymId !== "number") ||
-      typeof payload.exp !== "number" ||
-      payload.exp <= Math.floor(Date.now() / 1000)
-    ) {
-      return null;
-    }
+  !payload ||
+  !Number.isSafeInteger(payload.id) ||
+  payload.id <= 0 ||
+  typeof payload.email !== "string" ||
+  !payload.email.trim() ||
+  !["superadmin", "admin", "trainer", "member"].includes(payload.role) ||
+  !Number.isSafeInteger(payload.sessionVersion) ||
+  payload.sessionVersion < 0 ||
+  !Number.isSafeInteger(payload.exp) ||
+  payload.exp <= Math.floor(Date.now() / 1000)
+) {
+  return null;
+}
 
-    if (payload.role !== "superadmin" && payload.gymId === null) {
-      return null;
-    }
+// Validar la relación entre el rol y el gimnasio
+if (payload.role === "superadmin") {
+  if (payload.gymId !== null) {
+    return null;
+  }
+} else {
+  if (
+    payload.gymId === null ||
+    !Number.isSafeInteger(payload.gymId) ||
+    payload.gymId <= 0
+  ) {
+    return null;
+  }
+}
 
     return payload;
   } catch {

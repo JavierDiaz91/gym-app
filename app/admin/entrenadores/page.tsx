@@ -5,6 +5,8 @@ import { getTrainers } from "@/app/actions";
 import { Mail, Phone } from "lucide-react";
 import { CreateTrainerModal } from "@/components/admin/CreateTrainerModal";
 
+export const dynamic = "force-dynamic";
+
 export default async function EntrenadoresPage() {
   const trainers = await getTrainers();
 

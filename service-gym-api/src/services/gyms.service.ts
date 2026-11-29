@@ -177,19 +177,35 @@ export async function saveGymSchedulesAndHolidays(
 
 export async function updateGymGeneral(
   id: number,
-  data: { name?: string; phone?: string; address?: string; email?: string }
+  data: {
+    name?: string;
+    phone?: string;
+    address?: string;
+    email?: string;
+  }
 ) {
   const { name, phone, address, email } = data;
 
   const result = await sql`
-    UPDATE gyms 
-    SET name = COALESCE(${name || null}, name), 
-        phone = COALESCE(${phone || null}, phone), 
-        address = COALESCE(${address || null}, address),
-        email = COALESCE(${email || null}, email),
-        updated_at = NOW()
-    WHERE id = ${id} 
-    RETURNING *;
+    UPDATE public.gyms
+    SET
+      name = COALESCE(${name || null}, name),
+      phone = COALESCE(${phone || null}, phone),
+      address = COALESCE(${address || null}, address),
+      email = COALESCE(${email || null}, email),
+      updated_at = NOW()
+    WHERE id = ${id}
+    RETURNING
+      id,
+      name,
+      slug,
+      logo_url,
+      phone,
+      address,
+      email,
+      status,
+      created_at,
+      updated_at
   `;
 
   return result[0] || null;

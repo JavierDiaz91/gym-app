@@ -598,15 +598,11 @@ export const handleWebhook = async (req: Request, res: Response) => {
     const signatureCheck = verifyWebhookSignature(req);
 
     if (!signatureCheck.valid) {
-      const paymentId = String(req.body?.data?.id || req.query["data.id"] || "").trim();
+      console.warn("[MP WEBHOOK] Firma inválida. Solicitud rechazada.");
 
-      console.warn(
-        paymentId
-          ? `[MP WEBHOOK] Firma inválida para pago ${paymentId}; solicitud rechazada.`
-          : "[MP WEBHOOK] Solicitud con firma inválida rechazada."
-      );
-
-      return res.status(401).json({ error: "Firma de webhook inválida." });
+      return res.status(401).json({
+        error: "Firma de webhook inválida.",
+      });
     }
 
     const { type, data, action, user_id: bodyUserId } = req.body || {};
@@ -618,20 +614,40 @@ export const handleWebhook = async (req: Request, res: Response) => {
       return res.status(200).send("OK");
     }
 
-    const paymentId = String(data.id);
+    // Validar que el ID recibido coincida con el ID firmado.
+    const paymentId = String(data.id).trim();
+    const signedPaymentId = req.query["data.id"];
+
+    if (
+      !/^\d{1,30}$/.test(paymentId) ||
+      typeof signedPaymentId !== "string" ||
+      signedPaymentId !== paymentId
+    ) {
+      console.warn("[MP WEBHOOK] Identificador de pago inconsistente.");
+
+      return res.status(400).json({
+        error: "Identificador de pago inválido.",
+      });
+    }
+
     const notificationUserId = String(
       bodyUserId || req.query.user_id || ""
     ).trim();
 
     if (!notificationUserId) {
       console.warn(
-        `[MP WEBHOOK] Pago ${paymentId} sin user_id; no se procesa por seguridad.`
+        `[MP WEBHOOK] Pago ${paymentId} sin user_id.`
       );
+
       return res.status(200).send("OK");
     }
 
-    const testTenantId = String(process.env.MP_TEST_TENANT_ID || "").trim();
+    const testTenantId = String(
+      process.env.MP_TEST_TENANT_ID || ""
+    ).trim();
+
     const testSellerUserId = getTestSellerUserId();
+
     const useTestWebhookCredentials =
       process.env.MP_USE_TEST_CREDENTIALS === "true" &&
       !!testTenantId &&
@@ -646,8 +662,12 @@ export const handleWebhook = async (req: Request, res: Response) => {
 
     if (useTestWebhookCredentials) {
       const testAccessToken = getTestAccessToken();
+
       if (!testAccessToken) {
-        console.error("[MP WEBHOOK] MP_TEST_ACCESS_TOKEN no está configurado.");
+        console.error(
+          "[MP WEBHOOK] MP_TEST_ACCESS_TOKEN no está configurado."
+        );
+
         return res.status(500).send("ERROR");
       }
 
@@ -666,7 +686,11 @@ export const handleWebhook = async (req: Request, res: Response) => {
       `;
 
       const row = configResult[0] as
-        | { tenant_id?: unknown; access_token?: unknown; mp_user_id?: unknown }
+        | {
+            tenant_id?: unknown;
+            access_token?: unknown;
+            mp_user_id?: unknown;
+          }
         | undefined;
 
       config = row
@@ -680,28 +704,44 @@ export const handleWebhook = async (req: Request, res: Response) => {
 
     if (!config?.access_token) {
       console.warn(
-        `[MP WEBHOOK] No existe configuración para mp_user_id=${notificationUserId}`
+        "[MP WEBHOOK] No existe configuración para el vendedor."
       );
+
       return res.status(200).send("OK");
     }
 
+    // Consultar el pago directamente con Mercado Pago.
     const mpRes = await fetch(
       `https://api.mercadopago.com/v1/payments/${encodeURIComponent(paymentId)}`,
       {
         headers: {
           Authorization: `Bearer ${config.access_token}`,
         },
+        signal: AbortSignal.timeout(15000),
       }
     );
 
     if (!mpRes.ok) {
       console.error(
-        `[MP WEBHOOK] No se pudo consultar el pago ${paymentId} con el token del tenant.`
+        `[MP WEBHOOK] Error consultando pago ${paymentId}. HTTP ${mpRes.status}`
       );
+
+      // Permitir reintentos ante errores transitorios.
+      if (mpRes.status === 429 || mpRes.status >= 500) {
+        return res.status(502).send("ERROR");
+      }
+
       return res.status(200).send("OK");
     }
 
     const paymentData = await mpRes.json();
+
+    // Verificar que Mercado Pago devolvió el pago solicitado.
+    if (String(paymentData.id) !== paymentId) {
+      console.warn("[MP WEBHOOK] ID de pago inconsistente.");
+
+      return res.status(200).send("OK");
+    }
 
     const paymentSellerUserId = String(
       paymentData.collector_id ?? paymentData.user_id ?? ""
@@ -711,16 +751,21 @@ export const handleWebhook = async (req: Request, res: Response) => {
       console.warn(
         `[MP WEBHOOK] El pago ${paymentId} no pertenece a la cuenta configurada.`
       );
+
       return res.status(200).send("OK");
     }
 
+    // Procesar únicamente pagos aprobados.
     if (paymentData.status !== "approved") {
       return res.status(200).send("OK");
     }
 
-    // Never fulfill a payment in a different currency.
+    // Validar moneda.
     if (paymentData.currency_id !== "ARS") {
-      console.warn(`[MP WEBHOOK] Moneda inesperada para pago ${paymentId}`);
+      console.warn(
+        `[MP WEBHOOK] Moneda inesperada para pago ${paymentId}.`
+      );
+
       return res.status(200).send("OK");
     }
 
@@ -733,11 +778,24 @@ export const handleWebhook = async (req: Request, res: Response) => {
     } = {};
 
     try {
-      externalRef = JSON.parse(paymentData.external_reference || "{}");
+      const parsed = JSON.parse(
+        paymentData.external_reference || "{}"
+      );
+
+      if (
+        !parsed ||
+        typeof parsed !== "object" ||
+        Array.isArray(parsed)
+      ) {
+        return res.status(200).send("OK");
+      }
+
+      externalRef = parsed;
     } catch {
       console.warn(
-        `[MP WEBHOOK] external_reference inválido para pago ${paymentId}`
+        `[MP WEBHOOK] external_reference inválido para pago ${paymentId}.`
       );
+
       return res.status(200).send("OK");
     }
 
@@ -745,21 +803,27 @@ export const handleWebhook = async (req: Request, res: Response) => {
     const memberId = Number(externalRef.memberId);
     const planId = Number(externalRef.planId);
 
+    // Validar identificadores y aislamiento entre gimnasios.
     if (
-      !Number.isFinite(tenantId) ||
-      !Number.isFinite(memberId) ||
-      !Number.isFinite(planId) ||
+      !Number.isSafeInteger(tenantId) ||
+      tenantId <= 0 ||
+      !Number.isSafeInteger(memberId) ||
+      memberId <= 0 ||
+      !Number.isSafeInteger(planId) ||
+      planId <= 0 ||
       String(tenantId) !== String(config.tenant_id)
     ) {
       console.warn(
-        `[MP WEBHOOK] Referencia inconsistente para pago ${paymentId}`
+        `[MP WEBHOOK] Referencia inconsistente para pago ${paymentId}.`
       );
+
       return res.status(200).send("OK");
     }
 
+    // Verificar que el miembro pertenece al gimnasio.
     const [member] = await sql`
       SELECT id, gym_id
-      FROM members
+      FROM public.members
       WHERE id = ${memberId}
         AND gym_id = ${tenantId}
       LIMIT 1
@@ -767,14 +831,16 @@ export const handleWebhook = async (req: Request, res: Response) => {
 
     if (!member) {
       console.warn(
-        `[MP WEBHOOK] Miembro ${memberId} no pertenece al tenant ${tenantId}`
+        `[MP WEBHOOK] Miembro ${memberId} no pertenece al gimnasio ${tenantId}.`
       );
+
       return res.status(200).send("OK");
     }
 
+    // Verificar que el plan pertenece al gimnasio.
     const [plan] = await sql`
       SELECT id, price, duration_months
-      FROM membership_plans
+      FROM public.membership_plans
       WHERE id = ${planId}
         AND gym_id = ${tenantId}
       LIMIT 1
@@ -782,23 +848,22 @@ export const handleWebhook = async (req: Request, res: Response) => {
 
     if (!plan) {
       console.warn(
-        `[MP WEBHOOK] Plan ${planId} no pertenece al tenant ${tenantId}`
+        `[MP WEBHOOK] Plan ${planId} no pertenece al gimnasio ${tenantId}.`
       );
+
       return res.status(200).send("OK");
     }
 
-    // The checkout quote is fixed when the preference is created.
-    // A later change to membership_plans.price must not invalidate a real payment.
-    // Older preferences did not include quotedAmount. Do not silently
-    // substitute the current plan price: it may have changed since checkout.
-    // Flag these approved payments for manual reconciliation instead.
+    // Conservar el precio establecido al generar el checkout.
+    // Los pagos antiguos sin importe requieren revisión manual.
     if (
       externalRef.quotedAmount === undefined ||
       externalRef.quotedAmount === null
     ) {
       console.error(
-        `[MP WEBHOOK] LEGACY_PAYMENT_REQUIRES_REVIEW payment=${paymentId} tenant=${tenantId} member=${memberId} plan=${planId}. Missing checkout quote; reconcile against Mercado Pago before applying.`
+        `[MP WEBHOOK] LEGACY_PAYMENT_REQUIRES_REVIEW payment=${paymentId}. Missing checkout quote.`
       );
+
       return res.status(200).send("OK");
     }
 
@@ -806,48 +871,66 @@ export const handleWebhook = async (req: Request, res: Response) => {
       console.error(
         `[MP WEBHOOK] LEGACY_PAYMENT_REQUIRES_REVIEW payment=${paymentId}. Missing subscription binding.`
       );
+
       return res.status(200).send("OK");
     }
+
     const subscriptionId =
-      externalRef.subscriptionId === null ? null : Number(externalRef.subscriptionId);
-    if (subscriptionId !== null && (!Number.isSafeInteger(subscriptionId) || subscriptionId <= 0)) {
+      externalRef.subscriptionId === null
+        ? null
+        : Number(externalRef.subscriptionId);
+
+    if (
+      subscriptionId !== null &&
+      (!Number.isSafeInteger(subscriptionId) || subscriptionId <= 0)
+    ) {
       return res.status(200).send("OK");
     }
 
     const expectedAmount = Number(externalRef.quotedAmount);
     const paidAmount = Number(paymentData.transaction_amount);
 
+    // Validar el importe abonado.
     if (
       !Number.isFinite(expectedAmount) ||
       expectedAmount <= 0 ||
       !Number.isFinite(paidAmount) ||
+      paidAmount <= 0 ||
       Math.abs(expectedAmount - paidAmount) > 0.01
     ) {
       console.warn(
         `[MP WEBHOOK] Importe inválido para pago ${paymentId}. Esperado=${expectedAmount} recibido=${paidAmount}`
       );
+
       return res.status(200).send("OK");
     }
 
-    // The database function handles idempotency, tenant validation and
-    // renewal + payment in one atomic operation without rewriting history.
-    const applied = await sql`
+    // Acreditación atómica mediante PostgreSQL.
+    await sql`
       SELECT public.record_gym_membership_payment_v2(
-        ${tenantId}, ${memberId}, ${planId},
-        'mercadopago', ${paymentId}, 'Mercado Pago webhook', ${paidAmount}, ${subscriptionId}
+        ${tenantId},
+        ${memberId},
+        ${planId},
+        'mercadopago',
+        ${paymentId},
+        'Mercado Pago webhook',
+        ${paidAmount},
+        ${subscriptionId}
       ) AS payment_id
     `;
 
     console.log(
-      `[MP WEBHOOK] Pago ${paymentId} aplicado al miembro ${memberId} del tenant ${tenantId}.`
+      `[MP WEBHOOK] Pago ${paymentId} procesado para el miembro ${memberId} del gimnasio ${tenantId}.`
     );
 
     return res.status(200).send("OK");
-  } catch (error) {
-    console.error("[MP WEBHOOK EXCEPTION]:", error);
 
-    // Mercado Pago reintentará según su política. Respondemos 500 sólo ante
-    // errores internos inesperados para no perder eventos transitorios.
+  } catch (error) {
+    console.error(
+      "[MP WEBHOOK EXCEPTION]:",
+      error instanceof Error ? error.name : "UnknownError"
+    );
+
     return res.status(500).send("ERROR");
   }
 };

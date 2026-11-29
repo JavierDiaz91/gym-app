@@ -16,13 +16,13 @@ export function checkTenantStatus(
   }
 
   if (
-    req.auth.role !== "superadmin" &&
-    req.auth.gymStatus === "suspended"
-  ) {
+  req.auth.role !== "superadmin" &&
+  req.auth.gymStatus !== "active"
+) {
     return res.status(403).json({
       success: false,
       code: "TENANT_SUSPENDED",
-      error: "El gimnasio se encuentra suspendido. No se pueden realizar operaciones.",
+      error: "El gimnasio no está activo. No se pueden realizar operaciones.",
     });
   }
 

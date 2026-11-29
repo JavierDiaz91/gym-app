@@ -75,10 +75,13 @@ export async function resetPassword(token: string, password: string) {
       WHERE id = ${record.id} AND used_at IS NULL AND expires_at > now()
       RETURNING user_id
     ), updated AS (
-      UPDATE public.users SET password_hash = ${passwordHash}
-      WHERE id IN (SELECT user_id FROM consumed)
-      RETURNING id
-    )
+  UPDATE public.users
+  SET
+    password_hash = ${passwordHash},
+    session_version = session_version + 1
+  WHERE id IN (SELECT user_id FROM consumed)
+  RETURNING id
+)
     SELECT id FROM updated LIMIT 1
   `;
   if (!consumed) return { error: "El enlace venció o ya fue utilizado." };
