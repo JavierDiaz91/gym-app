@@ -24,19 +24,44 @@ export default async function AdminLayout({
 
   // 2. Si es un Admin del Gimnasio, verificamos el estado real en la Base de Datos
   if (session.role === "admin") {
-    if (session.gymId == null) redirect("/login");
-    const [gym] = await sql`SELECT name, status FROM gyms WHERE id = ${session.gymId} LIMIT 1`;
-    if (!gym) redirect("/login");
-    const [access] = await sql`SELECT public.kivra_gym_module_enabled(${session.gymId}::integer, 'classes', 'admin') AS enabled`;
-    showClasses = access?.enabled === true;
-    const moduleRows = await sql`SELECT module_code FROM public.saas_module_roles WHERE role = 'admin' AND public.kivra_gym_module_enabled(${session.gymId}::integer, module_code, role)`;
-    enabledModules = moduleRows.map(row => String(row.module_code));
-    gymName = typeof gym.name === "string" ? gym.name.trim() : undefined;
+  if (session.gymId == null) redirect("/login");
 
-    if (gym.status === "suspended") {
-      redirect("/cuenta-suspendida");
-    }
+  const [gym] = await sql`
+    SELECT name, status
+    FROM public.gyms
+    WHERE id = ${session.gymId}
+    LIMIT 1
+  `;
+
+  if (!gym) redirect("/login");
+
+  if (gym.status !== "active") {
+    redirect("/cuenta-suspendida");
   }
+
+  const [access] = await sql`
+    SELECT public.kivra_gym_module_enabled(
+      ${session.gymId}::integer, 'classes', 'admin'
+    ) AS enabled
+  `;
+
+  showClasses = access?.enabled === true;
+
+  const moduleRows = await sql`
+    SELECT module_code
+    FROM public.saas_module_roles
+    WHERE role = 'admin'
+    AND public.kivra_gym_module_enabled(
+      ${session.gymId}::integer, module_code, role
+    )
+  `;
+
+  enabledModules = moduleRows.map(row => String(row.module_code));
+
+  gymName = typeof gym.name === "string"
+    ? gym.name.trim()
+    : undefined;
+}
 
   return (
     <div className="relative flex min-h-screen min-w-0 flex-col lg:flex-row bg-background text-foreground antialiased selection:bg-primary/20">
