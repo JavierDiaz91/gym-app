@@ -1,46 +1,123 @@
 import Link from "next/link";
-import { Activity, Dumbbell } from "lucide-react";
+import { Activity, Dumbbell, MessageSquare } from "lucide-react";
 
 export function Footer() {
   return (
-    <footer id="contacto" className="border-t border-white/[0.06] bg-[#071320] py-12 text-zinc-400">
-      <div className="container mx-auto px-4">
-        <div className="grid gap-10 md:grid-cols-[1fr_auto_auto] md:items-start">
+    <footer className="border-t border-white/[0.06] bg-[#071320] py-14 text-slate-400">
+      <div className="mx-auto max-w-7xl px-6 sm:px-8">
+
+        <div className="grid gap-10 sm:grid-cols-2 lg:grid-cols-[1.4fr_0.8fr_0.8fr_1fr]">
+
+          {/* Identidad Kivra */}
           <div className="max-w-sm">
             <Link href="/" className="inline-flex items-center gap-3">
-              <div className="relative flex h-10 w-10 items-center justify-center rounded-full border-2 border-cyan-400 bg-[#081827] shadow-[0_0_18px_rgba(0,213,208,0.20)]">
-                <Dumbbell className="absolute h-6 w-6 text-cyan-400 opacity-80" strokeWidth={1.6} />
-                <Activity className="relative h-4 w-4 text-white" strokeWidth={2.6} />
+              <div className="relative flex h-12 w-12 items-center justify-center rounded-full border-2 border-cyan-400 bg-[#081827] shadow-[0_0_18px_rgba(0,213,208,0.20)]">
+                <Dumbbell
+                  className="absolute h-7 w-7 text-cyan-400 opacity-80"
+                  strokeWidth={1.6}
+                />
+                <Activity
+                  className="relative h-5 w-5 text-white"
+                  strokeWidth={2.6}
+                />
               </div>
-              <span className="text-lg font-semibold tracking-[-0.03em] text-white">kivra<span className="text-cyan-400">.</span></span>
+
+              <span className="text-2xl font-semibold tracking-tight text-white">
+                kivra
+              </span>
             </Link>
-            <p className="mt-4 text-sm leading-6">
-              Gestión inteligente para gimnasios. Una plataforma para administrar la operación diaria con claridad.
+
+            <p className="mt-5 text-sm leading-7">
+              Gestión inteligente de gimnasios.
+              Conectamos la administración, el entrenamiento
+              y la experiencia de tus alumnos en una única plataforma.
             </p>
           </div>
 
+          {/* Plataforma */}
           <div>
-            <p className="mb-4 text-xs font-semibold uppercase tracking-[0.16em] text-zinc-300">Producto</p>
-            <div className="grid gap-3 text-sm">
-              <Link href="#modulos" className="transition-colors hover:text-white">Módulos</Link>
-              <Link href="#roles" className="transition-colors hover:text-white">Roles</Link>
-              <Link href="/login" className="transition-colors hover:text-white">Iniciar sesión</Link>
+            <h3 className="mb-5 text-xs font-semibold uppercase tracking-[0.16em] text-white">
+              Plataforma
+            </h3>
+
+            <div className="grid gap-4 text-sm">
+              <Link href="#producto" className="hover:text-cyan-300">
+                Producto
+              </Link>
+
+              <Link href="#modulos" className="hover:text-cyan-300">
+                Funcionalidades
+              </Link>
+
+              <Link href="#perfiles" className="hover:text-cyan-300">
+                Perfiles de usuario
+              </Link>
+
+              <Link href="#diferenciales" className="hover:text-cyan-300">
+                Diferenciales
+              </Link>
             </div>
           </div>
 
+          {/* Comercial */}
           <div>
-            <p className="mb-4 text-xs font-semibold uppercase tracking-[0.16em] text-zinc-300">Miembros</p>
-            <div className="grid gap-3 text-sm">
-              <Link href="/registro" className="transition-colors hover:text-white">Registro por QR</Link>
-              <Link href="/login" className="transition-colors hover:text-white">Acceso</Link>
+            <h3 className="mb-5 text-xs font-semibold uppercase tracking-[0.16em] text-white">
+              Comercial
+            </h3>
+
+            <div className="grid gap-4 text-sm">
+              <Link href="#planes" className="hover:text-cyan-300">
+                Planes comerciales
+              </Link>
+
+              <Link href="/login" className="hover:text-cyan-300">
+                Iniciar sesión
+              </Link>
             </div>
           </div>
+
+          {/* Contacto */}
+          <div>
+            <h3 className="mb-5 text-xs font-semibold uppercase tracking-[0.16em] text-white">
+              Contacto
+            </h3>
+
+            <Link
+              href="#contacto"
+              className="inline-flex items-center gap-2 text-sm font-medium text-cyan-300 transition-colors hover:text-white"
+            >
+              <MessageSquare className="h-4 w-4 shrink-0" />
+              Solicitar una demo
+            </Link>
+
+            <p className="mt-4 text-sm leading-6">
+              Consultas comerciales y demostraciones
+              de la plataforma.
+            </p>
+          </div>
+
         </div>
 
-        <div className="mt-12 flex flex-col gap-3 border-t border-white/[0.06] pt-7 text-xs sm:flex-row sm:items-center sm:justify-between">
-          <p>&copy; {new Date().getFullYear()} Kivra. Gestión inteligente para gimnasios.</p>
-          <p className="text-zinc-500">Plataforma SaaS multi-gimnasio</p>
+        <div className="mt-12 flex flex-col gap-4 border-t border-white/[0.08] pt-7 text-xs sm:flex-row sm:items-center sm:justify-between">
+          <p>
+            &copy; {new Date().getFullYear()} Kivra.
+            Todos los derechos reservados.
+          </p>
+
+          <div className="flex flex-wrap items-center gap-x-5 gap-y-2">
+  <Link
+    href="/privacidad"
+    className="transition-colors hover:text-[#00d5d0]"
+  >
+    Política de privacidad
+  </Link>
+
+  <span className="text-slate-500">
+    Tecnología para conectar tu gimnasio.
+  </span>
+</div>
         </div>
+
       </div>
     </footer>
   );

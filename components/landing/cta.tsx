@@ -1,38 +1,97 @@
-import { Button } from "@/components/ui/button";
-import { ArrowRight, Layers3 } from "lucide-react";
-import Link from "next/link";
+import {
+  MonitorPlay,
+  CheckCircle2,
+} from "lucide-react";
+
+import { ContactForm } from "./contact-form";
 
 export function CTA() {
   return (
-    <section className="border-t border-white/[0.06] bg-[#071320] py-24 text-white">
-      <div className="container mx-auto px-4">
-        <div className="relative overflow-hidden rounded-[32px] border border-white/[0.08] bg-gradient-to-br from-cyan-400/[0.12] via-white/[0.035] to-blue-500/[0.08] px-6 py-14 sm:px-12 lg:px-16">
-          <div className="pointer-events-none absolute right-0 top-0 h-72 w-72 rounded-full bg-cyan-400/10 blur-[100px]" />
-          <div className="relative grid gap-10 lg:grid-cols-[1fr_auto] lg:items-end">
-            <div className="max-w-3xl">
-              <span className="text-xs font-semibold uppercase tracking-[0.18em] text-cyan-300">Kivra</span>
-              <h2 className="mt-4 text-4xl font-semibold tracking-[-0.045em] sm:text-5xl">
-                Menos administración. Más control.
+    <section
+      id="contacto"
+      className="scroll-mt-24 bg-[#071320] px-6 pt-8 pb-16 lg:pt-10 lg:pb-24"
+    >
+      <div className="mx-auto max-w-7xl">
+        <div className="overflow-hidden rounded-3xl border border-white/10 bg-gradient-to-br from-[#102536] to-[#091725] p-6 sm:p-10 lg:p-14">
+
+          <div className="grid items-start gap-12 lg:grid-cols-[0.85fr_1.15fr] lg:gap-16">
+
+            {/* Información comercial */}
+            <div className="lg:sticky lg:top-28">
+
+              <span className="text-xs font-semibold uppercase tracking-[0.2em] text-[#00d5d0]">
+                Hablemos de tu gimnasio
+              </span>
+
+              <h2 className="mt-5 text-4xl font-semibold leading-tight tracking-tight text-white sm:text-5xl">
+                El próximo paso de tu gimnasio.
               </h2>
-              <p className="mt-5 max-w-2xl text-base leading-7 text-zinc-400 md:text-lg">
-                ¿Querés conocer cómo Kivra puede ayudarte a administrar tu gimnasio? Contactanos para coordinar una demostración personalizada.
+
+              <p className="mt-6 text-base leading-relaxed text-slate-400">
+                Descubrí cómo Kivra puede ayudarte a
+                simplificar la gestión de tu gimnasio,
+                conectar a tu equipo y mejorar la
+                experiencia de tus alumnos.
               </p>
+
+              <div className="mt-8 space-y-4">
+                {[
+                  "Demostración personalizada del sistema",
+                  "Conocé los módulos y funcionalidades",
+                  "Una solución adaptada a tu gimnasio",
+                  "Sin compromiso de contratación",
+                ].map((item) => (
+                  <div
+                    key={item}
+                    className="flex items-center gap-3"
+                  >
+                    <CheckCircle2 className="h-5 w-5 shrink-0 text-[#00d5d0]" />
+
+                    <span className="text-sm text-slate-300">
+                      {item}
+                    </span>
+                  </div>
+                ))}
+              </div>
+
+              <div className="mt-10 border-t border-white/10 pt-8">
+
+                <div className="flex items-start gap-4">
+                  <div className="rounded-xl bg-[#00d5d0]/10 p-3">
+                    <MonitorPlay className="h-5 w-5 text-[#00d5d0]" />
+                  </div>
+
+                  <div>
+                    <h3 className="font-medium text-white">
+                      Conocé Kivra en acción
+                    </h3>
+
+                    <p className="mt-1 text-sm leading-relaxed text-slate-400">
+                      Te mostramos cómo funciona la plataforma
+                      y resolvemos tus consultas.
+                    </p>
+                  </div>
+                </div>
+
+              </div>
             </div>
 
-            <div className="flex flex-col gap-3 sm:flex-row">
-              <Button size="lg" className="h-12 rounded-xl bg-white px-6 font-semibold text-zinc-950 hover:bg-zinc-200" asChild>
-                <Link href="#contacto">
-                  Solicitar una demo
-                  <ArrowRight className="ml-2 h-4 w-4" />
-                </Link>
-              </Button>
-              <Button size="lg" variant="outline" className="h-12 rounded-xl border-white/10 bg-transparent px-6 text-white hover:bg-white/[0.06]" asChild>
-                <Link href="#modulos">
-                  <Layers3 className="mr-2 h-4 w-4" />
-                  Conocer funcionalidades
-                </Link>
-              </Button>
+            {/* Formulario comercial */}
+            <div className="rounded-2xl border border-white/10 bg-[#071320]/70 p-5 sm:p-8">
+
+              <h3 className="text-2xl font-semibold text-white">
+                Solicitá una demostración
+              </h3>
+
+              <p className="mb-7 mt-2 text-sm leading-relaxed text-slate-400">
+                Completá tus datos y nos pondremos en
+                contacto con vos.
+              </p>
+
+              <ContactForm />
+
             </div>
+
           </div>
         </div>
       </div>

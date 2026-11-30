@@ -9,7 +9,8 @@ import { useState } from "react";
 const navLinks = [
   { href: "#producto", label: "Producto" },
   { href: "#modulos", label: "Módulos" },
-  { href: "#roles", label: "Para cada rol" },
+  { href: "#perfiles", label: "Para cada rol" },
+  { href: "#planes", label: "Planes" },
   { href: "#contacto", label: "Contacto" },
 ];
 
@@ -34,7 +35,7 @@ export function Header() {
         <div className="flex h-18 items-center justify-between">
           <Brand />
 
-          <nav className="hidden items-center gap-8 md:flex">
+          <nav className="hidden items-center gap-8 lg:flex">
             {navLinks.map((link) => (
               <Link key={link.href} href={link.href} className="text-sm font-medium text-zinc-400 transition-colors hover:text-white">
                 {link.label}
@@ -52,7 +53,7 @@ export function Header() {
           </div>
 
           <Sheet open={isOpen} onOpenChange={setIsOpen}>
-            <SheetTrigger asChild className="md:hidden">
+            <SheetTrigger asChild className="lg:hidden">
               <Button variant="ghost" size="icon" className="rounded-xl text-zinc-300 hover:bg-white/10">
                 <Menu className="h-5 w-5" />
                 <span className="sr-only">Abrir menú</span>
@@ -69,11 +70,15 @@ export function Header() {
                 ))}
                 <div className="mt-5 grid gap-3 border-t border-white/10 pt-5">
                   <Button variant="outline" className="rounded-xl border-white/10 bg-transparent text-white" asChild>
-                    <Link href="/login">Iniciar sesión</Link>
-                  </Button>
+  <Link href="/login" onClick={() => setIsOpen(false)}>
+    Iniciar sesión
+  </Link>
+</Button>
                   <Button className="rounded-xl bg-[#00d5d0] text-[#071320]" asChild>
-                    <Link href="#contacto">Solicitar una demo</Link>
-                  </Button>
+  <Link href="#contacto" onClick={() => setIsOpen(false)}>
+    Solicitar una demo
+  </Link>
+</Button>
                 </div>
               </nav>
             </SheetContent>
