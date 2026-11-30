@@ -5,33 +5,79 @@ import { Analytics } from "@vercel/analytics/next"
 import { Toaster } from "sonner"
 import { ThemeProvider } from "@/components/theme-provider"
 import ThemeToggleBar from "@/components/ui/ThemeToggleBar"
+
+import {
+  SITE_URL,
+  SITE_NAME,
+  SITE_TITLE,
+  SITE_DESCRIPTION,
+} from "@/lib/seo"
+
 import "@/app/globals.css"
 
-const inter = Inter({ subsets: ["latin"], variable: "--font-inter" })
-const oswald = Oswald({ subsets: ["latin"], variable: "--font-oswald" })
+const inter = Inter({
+  subsets: ["latin"],
+  variable: "--font-inter",
+})
+
+const oswald = Oswald({
+  subsets: ["latin"],
+  variable: "--font-oswald",
+})
 
 export const viewport: Viewport = {
-  themeColor: "#090b10",
+  themeColor: "#071320",
   width: "device-width",
   initialScale: 1,
-  maximumScale: 1,
-  userScalable: false,
 }
 
 export const metadata: Metadata = {
-  title: "Kivra | Gestión inteligente para gimnasios",
-  description: "Kivra centraliza miembros, cobros, asistencia, clases, entrenadores y rutinas en una sola plataforma de gestión para gimnasios.",
-  generator: "Kivra",
+  metadataBase: new URL(SITE_URL),
+
+  title: SITE_TITLE,
+  description: SITE_DESCRIPTION,
+
+  applicationName: SITE_NAME,
+  generator: SITE_NAME,
+
   manifest: "/manifest.json",
+
+  robots: {
+    index: false,
+    follow: false,
+  },
+
   appleWebApp: {
     capable: true,
     statusBarStyle: "black-translucent",
-    title: "Kivra",
+    title: SITE_NAME,
   },
+
   icons: {
-    icon: [{ url: "/icon.svg", type: "image/svg+xml" }],
+    icon: [
+      {
+        url: "/icon.svg",
+        type: "image/svg+xml",
+      },
+      {
+        url: "/icon-192.png",
+        sizes: "192x192",
+        type: "image/png",
+      },
+      {
+        url: "/icon-512.png",
+        sizes: "512x512",
+        type: "image/png",
+      },
+    ],
     shortcut: "/icon.svg",
-    apple: "/apple-icon.png",
+    apple: [
+      {
+        url: "/apple-icon.png",
+        sizes: "180x180",
+        type: "image/png",
+      },
+    ],
   },
 }
 
@@ -39,12 +85,26 @@ export default function RootLayout({
   children,
 }: Readonly<{ children: React.ReactNode }>) {
   return (
-    <html lang="es" suppressHydrationWarning>
-      <body className={`${inter.variable} ${oswald.variable} font-sans antialiased`}>
-        <ThemeProvider attribute="class" defaultTheme="dark" enableSystem={false} disableTransitionOnChange>
+    <html lang="es-AR" suppressHydrationWarning>
+      <body
+        className={`${inter.variable} ${oswald.variable} font-sans antialiased`}
+      >
+        <ThemeProvider
+          attribute="class"
+          defaultTheme="dark"
+          enableSystem={false}
+          disableTransitionOnChange
+        >
           {children}
+
           <ThemeToggleBar />
-          <Toaster position="bottom-right" richColors closeButton />
+
+          <Toaster
+            position="bottom-right"
+            richColors
+            closeButton
+          />
+
           <Analytics />
         </ThemeProvider>
       </body>
