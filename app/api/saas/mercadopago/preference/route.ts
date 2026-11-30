@@ -1,6 +1,5 @@
 import { NextRequest, NextResponse } from "next/server";
-import { cookies } from "next/headers";
-import { verifySessionToken } from "@/lib/session";
+import { getSession } from "@/app/actions";
 import { sql } from "@/lib/db";
 
 export const runtime = "nodejs";
@@ -8,8 +7,7 @@ export const dynamic = "force-dynamic";
 
 export async function POST(request: NextRequest) {
   try {
-    const cookie = (await cookies()).get("session")?.value;
-    const session = cookie ? await verifySessionToken(cookie) : null;
+    const session = await getSession();
     if (!session || session.role !== "admin" || session.gymId == null) {
       return NextResponse.json({ error: "No autorizado" }, { status: 401 });
     }

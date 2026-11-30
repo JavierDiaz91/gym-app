@@ -2,6 +2,7 @@ import TrainerSidebar from "@/components/trainer/sidebar";
 import { getSession } from "@/app/actions";
 import { sql } from "@/lib/db";
 import ThemeToggleBar from "@/components/ui/ThemeToggleBar";
+import { redirect } from "next/navigation";
 
 export default async function TrainerLayout({
   children,
@@ -9,6 +10,26 @@ export default async function TrainerLayout({
   children: React.ReactNode;
 }) {
   const session = await getSession();
+
+  if (!session || session.role !== "trainer" || session.gymId == null) {
+    redirect("/login");
+  }
+
+  const [gym] = await sql`
+    SELECT status
+    FROM public.gyms
+    WHERE id = ${session.gymId}
+    LIMIT 1
+  `;
+
+  if (!gym) {
+    redirect("/login");
+  }
+
+  if (gym.status !== "active") {
+    redirect("/cuenta-suspendida");
+  }
+
   let trainerName = "";
   let showClasses = false;
   let enabledModules: string[] = [];

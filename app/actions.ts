@@ -6,6 +6,10 @@ import { cookies } from "next/headers";
 import bcrypt from "bcryptjs";
 import { auditSecurity } from "@/lib/security-audit";
 import { verifySecondFactor } from "@/lib/superadmin-totp-store";
+import {
+  checkLoginRateLimit,
+  releaseLoginAttempt,
+} from "@/lib/login-rate-limit";
 import { Member } from "./types/member";
 import { AttendanceStat } from "./types/attendance";
 import { TrainerMember } from "./types/trainer";
@@ -139,20 +143,54 @@ export async function registerUser(formData: FormData) {
   }
 }
 
+
 export async function loginUser(formData: FormData) {
   try {
-    const email = formData.get("email") as string;
-    const password = formData.get("password") as string;
+    const rawEmail = formData.get("email");
+    const password = formData.get("password");
 
-    if (!email || !password) {
-      return { error: "Email y contraseña requeridos" };
+    // Validar los tipos de datos recibidos
+    if (
+      typeof rawEmail !== "string" ||
+      typeof password !== "string"
+    ) {
+      return { error: "Credenciales inválidas" };
     }
 
-    // 1. Agregamos gym_id a la consulta SQL
+    // Normalizar el correo electrónico
+    const email = rawEmail.trim().toLowerCase();
+
+    // Validar longitud de las credenciales
+    if (
+      !email ||
+      email.length > 254 ||
+      !password ||
+      Buffer.byteLength(password, "utf8") > 72
+    ) {
+      return { error: "Credenciales inválidas" };
+    }
+
+    // Protección contra fuerza bruta
+    const rateLimit = await checkLoginRateLimit(email);
+
+    if (!rateLimit.allowed) {
+      return {
+        error: "Demasiados intentos. Volvé a intentar más tarde.",
+      };
+    }
+
+    // Buscar usuario
     const users = await sql`
-      SELECT id, email, password_hash, role, gym_id
-      FROM users
+      SELECT
+        id,
+        email,
+        password_hash,
+        role,
+        gym_id,
+        session_version
+      FROM public.users
       WHERE email = ${email}
+      LIMIT 1
     `;
 
     if (users.length === 0) {
@@ -161,55 +199,178 @@ export async function loginUser(formData: FormData) {
 
     const user = users[0];
 
-    const validPassword = await bcrypt.compare(password, user.password_hash);
-    if (!validPassword) {
-      if(user.role==="superadmin" && user.gym_id==null) await auditSecurity(Number(user.id),"login","failure");
-      return { error: "Credenciales inválidas" };
-    }
+    // Verificar contraseña mediante bcrypt
+const validPassword = await bcrypt.compare(
+  password,
+  user.password_hash
+);
 
+if (!validPassword) {
+  if (
+    user.role === "superadmin" &&
+    user.gym_id == null
+  ) {
+    await auditSecurity(
+      Number(user.id),
+      "login",
+      "failure"
+    );
+  }
+
+  return { error: "Credenciales inválidas" };
+}
+
+// Liberar el intento cuando la contraseña es correcta.
+await releaseLoginAttempt(
+  rateLimit.accountHash,
+  rateLimit.windowId
+);
+
+    // Preparar los datos de sesión
     const sessionData = {
       id: Number(user.id),
       email: String(user.email),
       role: user.role,
-      gymId: user.gym_id == null ? null : Number(user.gym_id),
+      gymId:
+        user.gym_id == null
+          ? null
+          : Number(user.gym_id),
     };
 
-    const [version] = user.role === "superadmin" ? await sql`SELECT session_version FROM public.users WHERE id=${user.id} AND role='superadmin' AND gym_id IS NULL AND password_hash=${user.password_hash}` : [];
-    if (user.role === "superadmin" && !version) return {error:"Credenciales inválidas"};
-    if (version) {
-      const [factor] = await sql`SELECT user_id FROM public.superadmin_totp WHERE user_id=${user.id} AND enabled_at IS NOT NULL`;
+    const sessionVersion = Number(user.session_version);
+
+    // Validar versión de sesión y rol
+    if (
+      !Number.isSafeInteger(sessionVersion) ||
+      sessionVersion < 0 ||
+      !["superadmin", "admin", "trainer", "member"].includes(
+        user.role
+      )
+    ) {
+      return { error: "Credenciales inválidas" };
+    }
+
+    // Validar asociación del usuario con el gimnasio
+    if (
+      (user.role === "superadmin" &&
+        sessionData.gymId !== null) ||
+      (user.role !== "superadmin" &&
+        sessionData.gymId === null)
+    ) {
+      return { error: "Credenciales inválidas" };
+    }
+
+    // Preservar la autenticación de doble factor del SuperAdmin
+    if (user.role === "superadmin") {
+      const [factor] = await sql`
+        SELECT user_id
+        FROM public.superadmin_totp
+        WHERE user_id = ${user.id}
+          AND enabled_at IS NOT NULL
+      `;
+
       if (factor) {
         const code = formData.get("totp");
-        if (typeof code !== "string" || !code.trim()) return {error:"Ingresá el segundo factor.", requiresTotp:true};
-        if (code.length > 64 || !await verifySecondFactor(Number(user.id),code.trim())) {
-          await auditSecurity(Number(user.id),"totp_login","failure");
-          return {error:"Código inválido o acceso temporalmente bloqueado.",requiresTotp:true};
+
+        if (
+          typeof code !== "string" ||
+          !code.trim()
+        ) {
+          return {
+            error: "Ingresá el segundo factor.",
+            requiresTotp: true,
+          };
         }
-        await auditSecurity(Number(user.id),"totp_login","success");
+
+        if (
+          code.length > 64 ||
+          !(await verifySecondFactor(
+            Number(user.id),
+            code.trim()
+          ))
+        ) {
+          await auditSecurity(
+            Number(user.id),
+            "totp_login",
+            "failure"
+          );
+
+          return {
+            error: "Código inválido o acceso temporalmente bloqueado.",
+            requiresTotp: true,
+          };
+        }
+
+        await auditSecurity(
+          Number(user.id),
+          "totp_login",
+          "success"
+        );
       }
-      const [current] = await sql`SELECT id FROM public.users WHERE id=${user.id} AND session_version=${version.session_version} AND password_hash=${user.password_hash} AND role='superadmin' AND gym_id IS NULL`;
-      if (!current) return {error:"Volvé a iniciar sesión."};
     }
-    const token = await createSessionToken({...sessionData, ...(version ? {sessionVersion:Number(version.session_version)} : {})});
+
+    // Confirmar que la cuenta no cambió durante la autenticación
+    const [current] = await sql`
+      SELECT id
+      FROM public.users
+      WHERE id = ${user.id}
+        AND session_version = ${sessionVersion}
+        AND password_hash = ${user.password_hash}
+        AND role = ${user.role}
+        AND gym_id IS NOT DISTINCT FROM ${sessionData.gymId}::integer
+    `;
+
+    if (!current) {
+      return {
+        error: "Volvé a iniciar sesión.",
+      };
+    }
+
+    // Emitir sesiones versionadas para todos los roles
+    const token = await createSessionToken({
+      ...sessionData,
+      sessionVersion,
+    });
+
+    // Establecer cookie segura de sesión
     const cookieStore = await cookies();
-    cookieStore.set("session", token, sessionCookieOptions);
-    if(user.role==="superadmin" && user.gym_id==null) await auditSecurity(Number(user.id),"login","success");
+
+    cookieStore.set(
+      "session",
+      token,
+      sessionCookieOptions
+    );
+
+    // Registrar acceso exitoso del SuperAdmin
+    if (user.role === "superadmin") {
+      await auditSecurity(
+        Number(user.id),
+        "login",
+        "success"
+      );
+    }
 
     return {
       success: true,
       user: sessionData,
     };
+
   } catch (error) {
     console.error("Login error:", error);
-    return { error: "Error al iniciar sesión" };
+
+    return {
+      error: "Error al iniciar sesión",
+    };
   }
 }
+
 
 export async function logoutUser() {
   const cookieStore = await cookies(); 
   cookieStore.delete("session");
   return { success: true };
 }
+
 
 export async function getSession() {
   const cookieStore = await cookies();
@@ -218,13 +379,24 @@ export async function getSession() {
   if (!session) return null;
 
   const payload = await verifySessionToken(session.value);
-  if (payload?.role === "superadmin") {
-    if (payload.gymId !== null || !Number.isSafeInteger(payload.sessionVersion)) return null;
-    const [user] = await sql`SELECT id FROM public.users WHERE id=${payload.id} AND role='superadmin' AND gym_id IS NULL AND session_version=${payload.sessionVersion}`;
-    if (!user) return null;
-  }
+
+  if (!payload) return null;
+
+  // Validar la sesión contra los datos actuales del usuario
+  const [user] = await sql`
+    SELECT id
+    FROM public.users
+    WHERE id = ${payload.id}
+      AND role = ${payload.role}
+      AND gym_id IS NOT DISTINCT FROM ${payload.gymId}::integer
+      AND session_version = ${payload.sessionVersion}
+  `;
+
+  if (!user) return null;
+
   return payload;
 }
+
 
 async function requireTenantSession() {
   const session = await getSession();
@@ -233,13 +405,59 @@ async function requireTenantSession() {
     throw new Error("Sesión inválida o sin gimnasio asociado.");
   }
 
+  const [gym] = await sql`
+    SELECT id, status
+    FROM public.gyms
+    WHERE id = ${session.gymId}
+    LIMIT 1
+  `;
+
+  if (!gym) {
+    throw new Error("El gimnasio asociado no existe.");
+  }
+
+  if (gym.status !== "active") {
+    throw new Error(
+      "El gimnasio se encuentra suspendido. No se pueden realizar operaciones."
+    );
+  }
+
   return { ...session, gymId: session.gymId };
 }
 
-async function requireModuleAccess(session: { gymId: number | string | null; role: string }, moduleCode: string) {
-  if (session.gymId == null) throw new Error("No autorizado: gimnasio requerido");
-  const [access] = await sql`SELECT public.kivra_gym_module_enabled(${session.gymId}::integer, ${moduleCode}::text, ${session.role}::text) AS enabled`;
-  if (access?.enabled !== true) throw new Error("El módulo no está habilitado");
+async function requireModuleAccess(
+  session: {
+    gymId: number | string | null;
+    role: string;
+  },
+  moduleCode: string
+) {
+  if (session.gymId == null) {
+    throw new Error("No autorizado: gimnasio requerido");
+  }
+
+  const [access] = await sql`
+    SELECT
+      g.status AS gym_status,
+      public.kivra_gym_module_enabled(
+        g.id,
+        ${moduleCode}::text,
+        ${session.role}::text
+      ) AS enabled
+    FROM public.gyms g
+    WHERE g.id = ${session.gymId}::integer
+    LIMIT 1
+  `;
+
+  if (!access || access.gym_status !== "active") {
+    throw new Error(
+      "El gimnasio no está habilitado para realizar operaciones."
+    );
+  }
+
+  if (access.enabled !== true) {
+    throw new Error("El módulo no está habilitado");
+  }
 }
 
 async function requireGymAdminSession() {
@@ -1163,8 +1381,11 @@ export async function getMemberRoutines(_memberUserId: number) {
 export async function getTrainerStats(_userId: number) {
   const empty = { totalAlumnos: 0, totalRutinas: 0, assignmentRate: 0 };
   try {
-    const session = await getSession();
-    if (!session || session.role !== "trainer" || session.gymId == null) return empty;
+    const session = await requireTenantSession();
+
+if (session.role !== "trainer") {
+  return empty;
+}
 
     const trainerRes = await sql`
       SELECT id FROM trainers
@@ -1465,11 +1686,20 @@ export async function getMemberRoutineData(routineId: number) {
 
 export async function getExercisesList() {
   try {
+    const session = await requireTenantSession();
+
+    if (session.role !== "trainer") {
+      return [];
+    }
+
+    await requireModuleAccess(session, "training");
+
     const exercises = await sql`
-      SELECT id, name, muscle_group 
-      FROM exercises 
+      SELECT id, name, muscle_group
+      FROM exercises
       ORDER BY name ASC
     `;
+
     return exercises;
   } catch (error) {
     console.error("Error al obtener lista de ejercicios:", error);
@@ -1721,10 +1951,13 @@ export async function getMemberWorkoutHistory(memberId: number) {
 }
 
 
+
 export async function updateProfile(formData: FormData) {
   const session = await getSession();
-  const userId = session?.id;
-  if (!userId) return { error: "No autorizado" };
+
+  if (!session || session.role !== "member" || session.gymId == null) {
+    return { error: "No autorizado" };
+  }
 
   const firstName = formData.get("firstName") as string;
   const lastName = formData.get("lastName") as string;
@@ -1732,16 +1965,21 @@ export async function updateProfile(formData: FormData) {
   const emergencyContact = formData.get("emergencyContact") as string;
 
   try {
-    // Actualizamos la tabla members
-    await sql`
+    const result = await sql`
       UPDATE members
-      SET 
+      SET
         first_name = ${firstName},
         last_name = ${lastName},
         phone = ${phone},
         emergency_contact = ${emergencyContact}
-      WHERE user_id = ${userId} OR id = ${userId}
+      WHERE user_id = ${session.id}
+        AND gym_id = ${session.gymId}
+      RETURNING id
     `;
+
+    if (result.length === 0) {
+      return { error: "Perfil no encontrado" };
+    }
 
     revalidatePath("/miembro/perfil");
     return { success: "Datos actualizados correctamente" };
@@ -1753,15 +1991,24 @@ export async function updateProfile(formData: FormData) {
 
 export async function updateAvatar(imageUrl: string) {
   const session = await getSession();
-  const userId = session?.id;
-  if (!userId) return { error: "No autorizado" };
+
+  if (!session || session.role !== "member" || session.gymId == null) {
+    return { error: "No autorizado" };
+  }
 
   try {
-    await sql`
+    const result = await sql`
       UPDATE members
       SET avatar_url = ${imageUrl}
-      WHERE user_id = ${userId} OR id = ${userId}
+      WHERE user_id = ${session.id}
+        AND gym_id = ${session.gymId}
+      RETURNING id
     `;
+
+    if (result.length === 0) {
+      return { error: "Perfil no encontrado" };
+    }
+
     revalidatePath("/miembro/perfil");
     return { success: true };
   } catch (error) {
@@ -1770,18 +2017,29 @@ export async function updateAvatar(imageUrl: string) {
   }
 }
 
+
+
 export async function updatePassword(prevState: any, formData: FormData) {
   "use server";
 
   const session = await getSession();
-  const userId = session?.id;
-  if (!userId) return { error: "No autorizado" };
 
-  const currentPassword = formData.get("currentPassword") as string;
-  const newPassword = formData.get("newPassword") as string;
-  const confirmPassword = formData.get("confirmPassword") as string;
+  if (!session) {
+    return { error: "No autorizado" };
+  }
 
-  if (!currentPassword || !newPassword || !confirmPassword) {
+  const currentPassword = formData.get("currentPassword");
+  const newPassword = formData.get("newPassword");
+  const confirmPassword = formData.get("confirmPassword");
+
+  if (
+    typeof currentPassword !== "string" ||
+    typeof newPassword !== "string" ||
+    typeof confirmPassword !== "string" ||
+    !currentPassword ||
+    !newPassword ||
+    !confirmPassword
+  ) {
     return { error: "Todos los campos son obligatorios" };
   }
 
@@ -1789,44 +2047,87 @@ export async function updatePassword(prevState: any, formData: FormData) {
     return { error: "Las contraseñas nuevas no coinciden" };
   }
 
+  if (
+    newPassword.length < 8 ||
+    new TextEncoder().encode(newPassword).length > 72
+  ) {
+    return {
+      error: "La contraseña debe tener al menos 8 caracteres y no superar los 72 bytes",
+    };
+  }
+
   try {
-    const userResult = await sql`
-      SELECT password_hash FROM users WHERE id = ${userId} LIMIT 1
+    const [user] = await sql`
+      SELECT password_hash
+      FROM public.users
+      WHERE id = ${session.id}
+        AND role = ${session.role}
+        AND gym_id IS NOT DISTINCT FROM ${session.gymId}::integer
+        AND session_version = ${session.sessionVersion}
+      LIMIT 1
     `;
-    const user = Array.isArray(userResult) ? userResult[0] : (userResult as any).rows?.[0];
 
     if (!user) {
-      return { error: "Usuario no encontrado" };
+      return { error: "Sesión inválida o revocada" };
     }
 
-    // Comprobar si está encriptada con bcrypt o si es texto plano
-    let isValid = false;
-    if (user.password_hash.startsWith("$2a$") || user.password_hash.startsWith("$2b$")) {
-      isValid = await bcrypt.compare(currentPassword, user.password_hash);
-    } else {
-      isValid = user.password_hash === currentPassword;
-    }
+    // Validar la contraseña actual
+    const isValid = await bcrypt.compare(
+      currentPassword,
+      user.password_hash
+    );
 
     if (!isValid) {
       return { error: "La contraseña actual es incorrecta" };
     }
 
-    // Encriptar la nueva contraseña
-    const newHash = await bcrypt.hash(newPassword, 10);
+    if (await bcrypt.compare(newPassword, user.password_hash)) {
+      return {
+        error: "La nueva contraseña debe ser diferente de la actual",
+      };
+    }
 
-    await sql`
-      UPDATE users
-      SET password_hash = ${newHash}
-      WHERE id = ${userId}
+    // Generar el nuevo hash
+    const newHash = await bcrypt.hash(newPassword, 12);
+
+    // Actualizar contraseña y revocar sesiones anteriores
+    const [updated] = await sql`
+      UPDATE public.users
+      SET
+        password_hash = ${newHash},
+        session_version = session_version + 1
+      WHERE id = ${session.id}
+        AND role = ${session.role}
+        AND gym_id IS NOT DISTINCT FROM ${session.gymId}::integer
+        AND session_version = ${session.sessionVersion}
+        AND password_hash = ${user.password_hash}
+      RETURNING id
     `;
 
+    if (!updated) {
+      return {
+        error: "La cuenta fue modificada. Volvé a iniciar sesión.",
+      };
+    }
+
+    // Eliminar la cookie de la sesión actual
+    const cookieStore = await cookies();
+    cookieStore.delete("session");
+
     revalidatePath("/miembro/perfil");
-    return { success: "¡Contraseña actualizada con éxito!" };
+
+    return {
+      success: "Contraseña actualizada. Volvé a iniciar sesión.",
+    };
   } catch (error) {
     console.error("Error al cambiar contraseña:", error);
-    return { error: "Error interno al actualizar la contraseña" };
+
+    return {
+      error: "Error interno al actualizar la contraseña",
+    };
   }
 }
+
 
 // En app/actions.ts
 
@@ -2164,15 +2465,18 @@ export async function processCheckInAction(identifier: string) {
 
 //Gestionar planes 
 export async function getPlansAction() {
-  const session = await getSession();
-  const gymId = session?.gymId;
-  if (!gymId) return [];
-
   try {
+    const session = await requireTenantSession();
+
     const res = await fetch(apiUrl("/memberships/plans"), {
       headers: await getApiAuthHeaders(),
       cache: "no-store",
     });
+
+    if (!res.ok) {
+      return [];
+    }
+
     return await res.json();
   } catch (error) {
     console.error("Error al obtener planes:", error);
