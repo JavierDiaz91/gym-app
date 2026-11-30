@@ -2418,41 +2418,25 @@ export async function toggleGymStatusAction(gymId: number, newStatus: string) {
 }
 
 
-
 export async function getGymsAction() {
   try {
-    const url = apiUrl("/gyms");
-
-    console.info("[getGymsAction] URL:", url);
-
-    const res = await fetch(url, {
+    const res = await fetch(apiUrl("/gyms"), {
       method: "GET",
       headers: await getApiAuthHeaders(),
-      cache: "no-store",
+      cache: "no-store", // Garantiza datos frescos de los gimnasios
     });
 
-    console.info("[getGymsAction] HTTP:", res.status);
-
     if (!res.ok) {
-      console.error("[getGymsAction] Error HTTP:", res.status);
       return { success: false, data: [] };
     }
 
     const data = await res.json();
-    const gyms = data.data || data;
-
-    console.info(
-      "[getGymsAction] Registros:",
-      Array.isArray(gyms) ? gyms.length : "Formato inesperado"
-    );
-
-    return { success: true, data: gyms };
+    return { success: true, data: data.data || data };
   } catch (error) {
-    console.error("[getGymsAction] Error:", error);
+    console.error("Error al obtener gimnasios:", error);
     return { success: false, data: [] };
   }
 }
-
 
 export async function processCheckInAction(identifier: string) {
   const session = await getSession();
