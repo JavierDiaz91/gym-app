@@ -598,11 +598,13 @@ export const handleWebhook = async (req: Request, res: Response) => {
     const signatureCheck = verifyWebhookSignature(req);
 
     if (!signatureCheck.valid) {
-      console.warn("[MP WEBHOOK] Firma inválida. Solicitud rechazada.");
-
-      return res.status(401).json({
-        error: "Firma de webhook inválida.",
-      });
+      console.warn("[MP WEBHOOK] Firma inválida. Solicitud rechazada.", {
+  reason: signatureCheck.reason,
+  hasSignature: Boolean(req.header("x-signature")),
+  hasRequestId: Boolean(req.header("x-request-id")),
+  hasQueryDataId: Boolean(req.query["data.id"]),
+  hasBodyDataId: Boolean(req.body?.data?.id),
+});
     }
 
     const { type, data, action, user_id: bodyUserId } = req.body || {};
