@@ -615,32 +615,77 @@ export const createPreference = async (req: AuthenticatedRequest, res: Response)
       });
     }
 
-    const tenantIdParam = String(member.gym_id);
+    
+const tenantId = Number(member.gym_id);
+const tenantIdParam = String(tenantId);
 
-    const tenantConfigRes = await sql`
-      SELECT access_token
-      FROM tenant_payment_configs
-      WHERE tenant_id = ${tenantIdParam}
-        AND provider = 'mercadopago'
-      LIMIT 1
-    `;
+const useTestCredentials =
+  useTestCredentialsForTenant(tenantIdParam);
 
-    const tenantConfigRows = Array.isArray(tenantConfigRes)
-      ? tenantConfigRes
-      : (tenantConfigRes as any)?.rows || [];
+let tenantAccessToken: string;
 
-    const useTestCredentials = useTestCredentialsForTenant(tenantIdParam);
-    const tenantAccessToken = useTestCredentials
-      ? getTestAccessToken()
-      : tenantConfigRows[0]?.access_token;
+if (useTestCredentials) {
+  const testAccessToken = getTestAccessToken();
 
-    if (!tenantAccessToken) {
-      return res.status(400).json({
-        error: useTestCredentials
-          ? "MP_TEST_ACCESS_TOKEN no está configurado para el entorno de prueba."
-          : "El gimnasio no tiene configuradas sus credenciales de Mercado Pago.",
+  if (!testAccessToken) {
+    return res.status(500).json({
+      code: "MP_TEST_CONFIGURATION_ERROR",
+      error: "Las credenciales de prueba de Mercado Pago no están configuradas.",
+    });
+  }
+
+  tenantAccessToken = testAccessToken;
+} else {
+  try {
+    tenantAccessToken =
+      await getMercadoPagoAccessToken(tenantId);
+
+  } catch (error) {
+    if (error instanceof MercadoPagoTokenError) {
+      if (
+        error.code === "ACCOUNT_NOT_CONNECTED" ||
+        error.code === "RECONNECT_REQUIRED"
+      ) {
+        return res.status(409).json({
+          code: error.code,
+          error: "El gimnasio debe vincular nuevamente su cuenta de Mercado Pago.",
+        });
+      }
+
+      if (error.code === "REFRESH_IN_PROGRESS") {
+        res.setHeader("Retry-After", "5");
+
+        return res.status(503).json({
+          code: error.code,
+          error: "Las credenciales se están renovando. Reintente en unos segundos.",
+        });
+      }
+
+      console.error(
+        "[MP PREFERENCE TOKEN]",
+        error.code
+      );
+
+      return res.status(503).json({
+        code: "MP_TOKEN_UNAVAILABLE",
+        error: "No se pudieron obtener las credenciales de Mercado Pago.",
       });
     }
+
+    console.error(
+      "[MP PREFERENCE TOKEN]",
+      error instanceof Error
+        ? error.name
+        : "UnknownError"
+    );
+
+    return res.status(500).json({
+      code: "MP_TOKEN_ERROR",
+      error: "No se pudieron procesar las credenciales de Mercado Pago.",
+    });
+  }
+}
+
 
     const frontendUrl = process.env.FRONTEND_URL?.replace(/\/$/, "");
     const publicUrl = process.env.PUBLIC_URL?.replace(/\/$/, "");
