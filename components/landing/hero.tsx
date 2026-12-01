@@ -1,6 +1,7 @@
 
 import Link from "next/link";
 import { Button } from "@/components/ui/button";
+import { CertificationBadge } from "./certification-badge";
 import {
   ArrowRight,
   Users,
@@ -36,7 +37,12 @@ export function Hero() {
 
       <div className="relative mx-auto grid max-w-7xl items-center gap-10 px-6 py-10 sm:px-8 lg:grid-cols-2 lg:gap-14 lg:py-14">
 
+        <div className="flex justify-center sm:justify-end lg:col-span-2 lg:-mb-12">
+  <CertificationBadge variant="hero" />
+</div>
+
         {/* Presentación comercial */}
+        
         <div>
           <p className="mb-5 text-xs font-semibold uppercase tracking-[0.2em] text-cyan-300">
             Software de gestión de gimnasios
