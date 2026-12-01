@@ -1,5 +1,7 @@
+
 import Link from "next/link";
 import { Activity, Dumbbell, MessageSquare } from "lucide-react";
+import { CertificationBadge } from "./certification-badge";
 
 export function Footer() {
   return (
@@ -16,6 +18,7 @@ export function Footer() {
                   className="absolute h-7 w-7 text-cyan-400 opacity-80"
                   strokeWidth={1.6}
                 />
+
                 <Activity
                   className="relative h-5 w-5 text-white"
                   strokeWidth={2.6}
@@ -41,19 +44,31 @@ export function Footer() {
             </h3>
 
             <div className="grid gap-4 text-sm">
-              <Link href="#producto" className="hover:text-cyan-300">
+              <Link
+                href="#producto"
+                className="transition-colors hover:text-cyan-300"
+              >
                 Producto
               </Link>
 
-              <Link href="#modulos" className="hover:text-cyan-300">
+              <Link
+                href="#modulos"
+                className="transition-colors hover:text-cyan-300"
+              >
                 Funcionalidades
               </Link>
 
-              <Link href="#perfiles" className="hover:text-cyan-300">
+              <Link
+                href="#perfiles"
+                className="transition-colors hover:text-cyan-300"
+              >
                 Perfiles de usuario
               </Link>
 
-              <Link href="#diferenciales" className="hover:text-cyan-300">
+              <Link
+                href="#diferenciales"
+                className="transition-colors hover:text-cyan-300"
+              >
                 Diferenciales
               </Link>
             </div>
@@ -66,11 +81,17 @@ export function Footer() {
             </h3>
 
             <div className="grid gap-4 text-sm">
-              <Link href="#planes" className="hover:text-cyan-300">
+              <Link
+                href="#planes"
+                className="transition-colors hover:text-cyan-300"
+              >
                 Planes comerciales
               </Link>
 
-              <Link href="/login" className="hover:text-cyan-300">
+              <Link
+                href="/login"
+                className="transition-colors hover:text-cyan-300"
+              >
                 Iniciar sesión
               </Link>
             </div>
@@ -98,24 +119,40 @@ export function Footer() {
 
         </div>
 
-        <div className="mt-12 flex flex-col gap-4 border-t border-white/[0.08] pt-7 text-xs sm:flex-row sm:items-center sm:justify-between">
-          <p>
-            &copy; {new Date().getFullYear()} Kivra.
-            Todos los derechos reservados.
-          </p>
+        {/* Información legal y certificaciones */}
+        <div className="mt-12 grid items-center gap-6 border-t border-white/[0.08] pt-7 lg:grid-cols-[1fr_auto_auto] lg:gap-10">
 
-          <div className="flex flex-wrap items-center gap-x-5 gap-y-2">
-  <Link
-    href="/privacidad"
-    className="transition-colors hover:text-[#00d5d0]"
-  >
-    Política de privacidad
-  </Link>
+          {/* Derechos reservados */}
+          <div className="text-xs leading-6">
+            <p>
+              &copy; {new Date().getFullYear()} Kivra.
+              Todos los derechos reservados.
+            </p>
 
-  <span className="text-slate-500">
-    Tecnología para conectar tu gimnasio.
-  </span>
-</div>
+            <p className="mt-1 text-slate-500">
+              Desarrollado en Argentina 🇦🇷
+            </p>
+          </div>
+
+          {/* Privacidad */}
+          <div className="flex flex-col gap-2 text-xs">
+            <Link
+              href="/privacidad"
+              className="transition-colors hover:text-[#00d5d0]"
+            >
+              Política de privacidad
+            </Link>
+
+            <span className="text-slate-500">
+              Tecnología para conectar tu gimnasio.
+            </span>
+          </div>
+
+          {/* Certificación Mercado Pago */}
+          <div className="flex justify-start lg:justify-end">
+            <CertificationBadge variant="footer" />
+          </div>
+
         </div>
 
       </div>
