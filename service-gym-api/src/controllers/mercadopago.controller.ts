@@ -879,61 +879,112 @@ export const handleWebhook = async (req: Request, res: Response) => {
       !!testSellerUserId &&
       notificationUserId === testSellerUserId;
 
-    let config: {
-      tenant_id: string;
-      access_token: string;
-      mp_user_id: string;
-    } | null = null;
+    
+let config: {
+  tenant_id: string;
+  access_token: string;
+  mp_user_id: string;
+} | null = null;
 
-    if (useTestWebhookCredentials) {
-      const testAccessToken = getTestAccessToken();
+if (useTestWebhookCredentials) {
+  const testAccessToken = getTestAccessToken();
 
-      if (!testAccessToken) {
-        console.error(
-          "[MP WEBHOOK] MP_TEST_ACCESS_TOKEN no está configurado."
-        );
+  if (!testAccessToken) {
+    console.error(
+      "[MP WEBHOOK] Credenciales de prueba no configuradas."
+    );
 
-        return res.status(500).send("ERROR");
-      }
+    return res.status(500).send("ERROR");
+  }
 
-      config = {
-        tenant_id: testTenantId,
-        access_token: testAccessToken,
-        mp_user_id: testSellerUserId,
-      };
-    } else {
-      const configResult = await sql`
-        SELECT tenant_id, access_token, mp_user_id
-        FROM tenant_payment_configs
-        WHERE provider = 'mercadopago'
-          AND mp_user_id = ${notificationUserId}
-        LIMIT 1
-      `;
+  config = {
+    tenant_id: testTenantId,
+    access_token: testAccessToken,
+    mp_user_id: testSellerUserId,
+  };
 
-      const row = configResult[0] as
-        | {
-            tenant_id?: unknown;
-            access_token?: unknown;
-            mp_user_id?: unknown;
-          }
-        | undefined;
+} else {
+  const configResult = await sql`
+    SELECT tenant_id, mp_user_id
+    FROM public.tenant_payment_configs
+    WHERE provider = 'mercadopago'
+      AND mp_user_id = ${notificationUserId}
+    LIMIT 2
+  `;
 
-      config = row
-        ? {
-            tenant_id: String(row.tenant_id ?? ""),
-            access_token: String(row.access_token ?? ""),
-            mp_user_id: String(row.mp_user_id ?? ""),
-          }
-        : null;
-    }
+  if (configResult.length === 0) {
+    console.warn(
+      "[MP WEBHOOK] No existe configuración para el vendedor."
+    );
 
-    if (!config?.access_token) {
-      console.warn(
-        "[MP WEBHOOK] No existe configuración para el vendedor."
+    return res.status(200).send("OK");
+  }
+
+  if (configResult.length !== 1) {
+    console.error(
+      "[MP WEBHOOK] Configuración de vendedor ambigua."
+    );
+
+    return res.status(500).send("ERROR");
+  }
+
+  const row = configResult[0];
+
+  const gymId = Number(row.tenant_id);
+  const sellerUserId = String(row.mp_user_id ?? "");
+
+  if (
+    !Number.isSafeInteger(gymId) ||
+    gymId <= 0 ||
+    sellerUserId !== notificationUserId
+  ) {
+    console.error(
+      "[MP WEBHOOK] Configuración de vendedor inválida."
+    );
+
+    return res.status(500).send("ERROR");
+  }
+
+  try {
+    const accessToken =
+      await getMercadoPagoAccessToken(gymId);
+
+    config = {
+      tenant_id: String(gymId),
+      access_token: accessToken,
+      mp_user_id: sellerUserId,
+    };
+
+  } catch (error) {
+    if (error instanceof MercadoPagoTokenError) {
+      console.error(
+        "[MP WEBHOOK TOKEN]",
+        error.code
       );
 
-      return res.status(200).send("OK");
+      return res.status(503).send("ERROR");
     }
+
+    console.error(
+      "[MP WEBHOOK TOKEN]",
+      error instanceof Error
+        ? error.name
+        : "UnknownError"
+    );
+
+    return res.status(500).send("ERROR");
+  }
+}
+
+if (!config?.access_token) {
+  console.error(
+    "[MP WEBHOOK] Credenciales no disponibles."
+  );
+
+  return res.status(500).send("ERROR");
+}
+
+
 
     // Consultar el pago directamente con Mercado Pago.
     const mpRes = await fetch(
