@@ -19,6 +19,7 @@ export interface AuthContext {
   role: UserRole;
   gymId: number | null;
   gymStatus: string | null;
+  sessionVersion: number;
 }
 
 declare global {
@@ -185,12 +186,15 @@ export async function authenticate(
     }
 
     req.auth = {
-      userId: Number(user.id),
-      email: String(user.email),
-      role,
-      gymId,
-      gymStatus: user.gym_status == null ? null : String(user.gym_status),
-    };
+  userId: Number(user.id),
+  email: String(user.email),
+  role,
+  gymId,
+  gymStatus: user.gym_status == null
+    ? null
+    : String(user.gym_status),
+  sessionVersion: Number(user.session_version),
+};
 
     next();
   } catch (error) {
