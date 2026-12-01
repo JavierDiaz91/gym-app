@@ -490,13 +490,16 @@ export const createPreference = async (req: AuthenticatedRequest, res: Response)
     const webhookUrl = `${publicUrl}/api/payments/webhook`;
 
     const mpResponse = await fetch(
-      "https://api.mercadopago.com/checkout/preferences",
-      {
-        method: "POST",
-        headers: {
-          Authorization: `Bearer ${tenantAccessToken}`,
-          "Content-Type": "application/json",
-        },
+  "https://api.mercadopago.com/checkout/preferences",
+  {
+    method: "POST",
+    headers: {
+      Authorization: `Bearer ${tenantAccessToken}`,
+      "Content-Type": "application/json",
+      ...(process.env.MP_INTEGRATOR_ID?.trim()
+        ? { "X-Integrator-Id": process.env.MP_INTEGRATOR_ID.trim() }
+        : {}),
+    },
         body: JSON.stringify({
           items: [
             {
