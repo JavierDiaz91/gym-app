@@ -264,78 +264,134 @@ export const connectMercadoPago = async (
   }
 };
 
-export const mercadoPagoCallback = async (req: Request, res: Response) => {
+
+export const mercadoPagoCallback = async (
+  req: Request,
+  res: Response
+) => {
   const { code, state, error } = req.query;
-  const frontendUrl = process.env.FRONTEND_URL?.replace(/\/$/, "");
+
+  const frontendUrl =
+    process.env.FRONTEND_URL?.replace(/\/$/, "");
+
+  res.setHeader("Cache-Control", "no-store");
+  res.setHeader("Referrer-Policy", "no-referrer");
 
   if (!frontendUrl) {
     return res.status(500).json({
-      error: "FRONTEND_URL no está configurada en el entorno.",
+      error: "FRONTEND_URL no está configurada.",
     });
   }
 
-  if (error || !code || !state) {
-    return res.redirect(
-      `${frontendUrl}/admin/pagos?status=error&message=access_denied`
+  const redirectError = (message: string) =>
+    res.redirect(
+      `${frontendUrl}/admin/pagos?status=error&message=${encodeURIComponent(message)}`
     );
+
+  if (error) {
+    return redirectError("access_denied");
   }
 
-  const stateData = verifyOAuthState(String(state));
-  if (!stateData) {
-    return res.redirect(
-      `${frontendUrl}/admin/pagos?status=error&message=invalid_state`
-    );
+  if (
+    typeof code !== "string" ||
+    !code.trim() ||
+    typeof state !== "string" ||
+    !state.trim()
+  ) {
+    return redirectError("invalid_oauth_response");
   }
 
   try {
-    const publicUrl = process.env.PUBLIC_URL?.replace(/\/$/, "");
+    const publicUrl =
+      process.env.PUBLIC_URL?.replace(/\/$/, "");
+
     const clientId = process.env.MP_CLIENT_ID;
     const clientSecret = process.env.MP_CLIENT_SECRET;
 
     if (!publicUrl || !clientId || !clientSecret) {
-      return res.status(500).json({
-        error: "Configuración de servidor incompleta para OAuth.",
-      });
+      return redirectError("configuration_error");
     }
 
-    const redirectUri = `${publicUrl}/api/mercadopago/callback`;
+    // Consumir la autorización una única vez.
+    const stateData =
+      await consumeMercadoPagoOAuthState(state);
 
-    const response = await fetch("https://api.mercadopago.com/oauth/token", {
-      method: "POST",
-      headers: {
-        "Content-Type": "application/x-www-form-urlencoded",
-        Accept: "application/json",
-      },
-      body: new URLSearchParams({
-        client_secret: clientSecret,
-        client_id: clientId,
-        grant_type: "authorization_code",
-        code: String(code),
-        redirect_uri: redirectUri,
-      }),
-    });
+    const gymId = stateData.gymId;
+
+    const redirectUri =
+      `${publicUrl}/api/mercadopago/callback`;
+
+    const response = await fetch(
+      "https://api.mercadopago.com/oauth/token",
+      {
+        method: "POST",
+        headers: {
+          "Content-Type":
+            "application/x-www-form-urlencoded",
+          Accept: "application/json",
+        },
+        body: new URLSearchParams({
+          client_secret: clientSecret,
+          client_id: clientId,
+          grant_type: "authorization_code",
+          code,
+          redirect_uri: redirectUri,
+        }),
+        signal: AbortSignal.timeout(15000),
+      }
+    );
+
+    if (!response.ok) {
+      console.error(
+        "[MP OAUTH CALLBACK] Token exchange failed:",
+        response.status
+      );
+
+      return redirectError("token_exchange_failed");
+    }
 
     const data = await response.json();
 
-    if (!response.ok) {
-      console.error("Error al intercambiar token en Mercado Pago:", data);
-      return res.redirect(`${frontendUrl}/admin/pagos?status=error`);
+    if (
+      !data ||
+      typeof data.access_token !== "string" ||
+      !data.access_token.trim() ||
+      typeof data.refresh_token !== "string" ||
+      !data.refresh_token.trim() ||
+      !/^\d+$/.test(String(data.user_id ?? "")) ||
+      !Number.isFinite(data.expires_in) ||
+      data.expires_in <= 0
+    ) {
+      return redirectError("invalid_token_response");
     }
 
-    const { access_token, refresh_token, public_key, user_id, expires_in } = data;
-
-    if (!access_token || !user_id) {
-      return res.redirect(
-        `${frontendUrl}/admin/pagos?status=error&message=invalid_token_response`
+    const encryptedAccessToken =
+      encryptMercadoPagoToken(
+        data.access_token,
+        gymId,
+        "access_token"
       );
-    }
+
+    const encryptedRefreshToken =
+      encryptMercadoPagoToken(
+        data.refresh_token,
+        gymId,
+        "refresh_token"
+      );
 
     const tokenExpiresAt = new Date(
-      Date.now() + Number(expires_in || 0) * 1000
-    );
+      Date.now() + data.expires_in * 1000
+    ).toISOString();
 
-    await sql`
-      INSERT INTO tenant_payment_configs (
+    const publicKey =
+      typeof data.public_key === "string"
+        ? data.public_key
+        : null;
+
+    // Verificar nuevamente el contexto de autorización
+    // antes de guardar las credenciales.
+    const rows = await sql`
+      INSERT INTO public.tenant_payment_configs (
         tenant_id,
         provider,
         access_token,
@@ -343,18 +399,30 @@ export const mercadoPagoCallback = async (req: Request, res: Response) => {
         public_key,
         mp_user_id,
         token_expires_at,
+        refresh_lock_id,
+        refresh_lock_until,
         updated_at
       )
-      VALUES (
-        ${String(stateData.gymId)},
+      SELECT
+        ${String(gymId)},
         'mercadopago',
-        ${access_token},
-        ${refresh_token || null},
-        ${public_key || null},
-        ${String(user_id)},
-        ${tokenExpiresAt.toISOString()},
+        ${encryptedAccessToken},
+        ${encryptedRefreshToken},
+        ${publicKey},
+        ${String(data.user_id)},
+        ${tokenExpiresAt}::timestamptz,
+        NULL,
+        NULL,
         NOW()
-      )
+      FROM public.users AS u
+      INNER JOIN public.gyms AS g
+        ON g.id = u.gym_id
+      WHERE u.id = ${stateData.userId}
+        AND u.session_version = ${stateData.sessionVersion}
+        AND u.role = 'admin'
+        AND u.gym_id = ${gymId}
+        AND g.status = 'active'
+
       ON CONFLICT (tenant_id)
       DO UPDATE SET
         access_token = EXCLUDED.access_token,
@@ -362,15 +430,48 @@ export const mercadoPagoCallback = async (req: Request, res: Response) => {
         public_key = EXCLUDED.public_key,
         mp_user_id = EXCLUDED.mp_user_id,
         token_expires_at = EXCLUDED.token_expires_at,
+        refresh_lock_id = NULL,
+        refresh_lock_until = NULL,
         updated_at = NOW()
+      WHERE tenant_payment_configs.provider = 'mercadopago'
+
+      RETURNING tenant_id
     `;
 
-    return res.redirect(`${frontendUrl}/admin/pagos?status=success`);
+    if (rows.length !== 1) {
+      return redirectError("authorization_revoked");
+    }
+
+    console.log(
+      "[MP OAUTH CALLBACK] Vinculación completada. Gym:",
+      gymId
+    );
+
+    return res.redirect(
+      `${frontendUrl}/admin/pagos?status=success`
+    );
+
   } catch (err) {
-    console.error("Error en el flujo OAuth de Mercado Pago:", err);
-    return res.redirect(`${frontendUrl}/admin/pagos?status=error`);
+    if (err instanceof MercadoPagoOAuthStateError) {
+      console.warn(
+        "[MP OAUTH CALLBACK]",
+        err.code
+      );
+
+      return redirectError("invalid_state");
+    }
+
+    console.error(
+      "[MP OAUTH CALLBACK]",
+      err instanceof Error
+        ? err.name
+        : "UnknownError"
+    );
+
+    return redirectError("oauth_failed");
   }
 };
+
 
 // 3. Crear Preferencia de Pago dinámicamente
 export const createPreference = async (req: AuthenticatedRequest, res: Response) => {
