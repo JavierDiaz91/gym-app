@@ -83,10 +83,13 @@ export async function POST(request: NextRequest) {
     const response = await fetch("https://api.mercadopago.com/checkout/preferences", {
       method: "POST",
       headers: {
-        Authorization: `Bearer ${token}`,
-        "Content-Type": "application/json",
-        "X-Idempotency-Key": `kivra-saas-pref-${invoice.id}-${crypto.randomUUID()}`
-      },
+  Authorization: `Bearer ${token}`,
+  "Content-Type": "application/json",
+  ...(process.env.MP_INTEGRATOR_ID?.trim()
+    ? { "X-Integrator-Id": process.env.MP_INTEGRATOR_ID.trim() }
+    : {}),
+  "X-Idempotency-Key": `kivra-saas-pref-${invoice.id}-${crypto.randomUUID()}`
+},
       body: JSON.stringify(preference),
       cache: "no-store"
     });
