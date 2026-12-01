@@ -5,22 +5,34 @@ import {
   createPreference,
   handleWebhook,
 } from "../controllers/mercadopago.controller";
-import { authenticate, requireRole } from "../middlewares/auth";
-import { checkTenantStatus } from "../middlewares/checkTenantStatus";
+
+import {
+  authenticate,
+  requireRole,
+} from "../middlewares/auth";
+
+import {
+  checkTenantStatus,
+} from "../middlewares/checkTenantStatus";
 
 const router = Router();
 
-router.get(
+// Iniciar la vinculación OAuth del gimnasio.
+router.post(
   "/connect",
   authenticate,
   checkTenantStatus,
-  requireRole("admin", "superadmin"),
+  requireRole("admin"),
   connectMercadoPago
 );
 
-// Callback externo de OAuth: no lleva sesión del usuario.
-router.get("/callback", mercadoPagoCallback);
+// Callback externo de Mercado Pago.
+router.get(
+  "/callback",
+  mercadoPagoCallback
+);
 
+// Generar checkout de membresías.
 router.post(
   "/create-preference",
   authenticate,
@@ -29,7 +41,10 @@ router.post(
   createPreference
 );
 
-// Webhook externo de Mercado Pago: debe ser público y validarse por payload/proveedor.
-router.post("/webhook", handleWebhook);
+// Recepción de notificaciones de pago.
+router.post(
+  "/webhook",
+  handleWebhook
+);
 
 export default router;

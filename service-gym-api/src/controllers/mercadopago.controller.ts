@@ -7,6 +7,21 @@ import {
 import { sql } from "../db/neon";
 import { AuthenticatedRequest, getRequestGymId } from "../middlewares/auth";
 
+import {
+  createMercadoPagoOAuthState,
+  consumeMercadoPagoOAuthState,
+  MercadoPagoOAuthStateError,
+} from "../services/mercadopago-oauth-state";
+
+import {
+  encryptMercadoPagoToken,
+} from "../services/mercadopago-crypto";
+
+import {
+  getMercadoPagoAccessToken,
+  MercadoPagoTokenError,
+} from "../services/mercadopago-tokens";
+
 const OAUTH_STATE_TTL_SECONDS = 10 * 60;
 
 
@@ -157,12 +172,35 @@ export const connectMercadoPago = async (
 ) => {
   try {
     if (!req.auth) {
-      return res.status(401).json({ error: "Autenticación requerida." });
+      return res.status(401).json({
+        error: "Autenticación requerida.",
+      });
     }
 
-    const gymId = getRequestGymId(req, req.query.tenantId);
-    if (!gymId) {
-      return res.status(400).json({ error: "Gimnasio inválido." });
+    if (req.auth.role !== "admin") {
+      return res.status(403).json({
+        code: "FORBIDDEN",
+        error: "Solo el administrador del gimnasio puede vincular Mercado Pago.",
+      });
+    }
+
+    if (req.auth.gymStatus !== "active") {
+      return res.status(403).json({
+        code: "TENANT_SUSPENDED",
+        error: "El gimnasio no está activo.",
+      });
+    }
+
+    const gymId = req.auth.gymId;
+
+    if (
+      gymId === null ||
+      !Number.isSafeInteger(gymId) ||
+      gymId <= 0
+    ) {
+      return res.status(400).json({
+        error: "Gimnasio inválido.",
+      });
     }
 
     const clientId = process.env.MP_CLIENT_ID;
@@ -170,27 +208,59 @@ export const connectMercadoPago = async (
 
     if (!clientId || !publicUrl) {
       return res.status(500).json({
-        error:
-          "Configuración incompleta: MP_CLIENT_ID o PUBLIC_URL no están definidos.",
+        code: "MP_CONFIGURATION_ERROR",
+        error: "La integración con Mercado Pago no está configurada.",
       });
     }
 
-    const redirectUri = `${publicUrl}/api/mercadopago/callback`;
-    const state = signOAuthState(gymId);
+    const redirectUri =
+      `${publicUrl}/api/mercadopago/callback`;
 
-    res.setHeader("ngrok-skip-browser-warning", "true");
+    const state = await createMercadoPagoOAuthState({
+      gymId,
+      userId: req.auth.userId,
+      sessionVersion: req.auth.sessionVersion,
+    });
 
-    const mpAuthUrl =
-      "https://auth.mercadopago.com/authorization" +
-      `?client_id=${encodeURIComponent(clientId)}` +
-      "&response_type=code&platform_id=mp" +
-      `&state=${encodeURIComponent(state)}` +
-      `&redirect_uri=${encodeURIComponent(redirectUri)}`;
+    const authorizationUrl = new URL(
+      "https://auth.mercadopago.com/authorization"
+    );
 
-    return res.redirect(mpAuthUrl);
+    authorizationUrl.search = new URLSearchParams({
+      client_id: clientId,
+      response_type: "code",
+      platform_id: "mp",
+      state,
+      redirect_uri: redirectUri,
+    }).toString();
+
+    res.setHeader("Cache-Control", "no-store");
+
+    return res.status(200).json({
+      success: true,
+      authorizationUrl: authorizationUrl.toString(),
+    });
+
   } catch (error) {
-    console.error("Error iniciando OAuth de Mercado Pago:", error);
-    return res.status(500).json({ error: "No se pudo iniciar la vinculación." });
+    if (error instanceof MercadoPagoOAuthStateError) {
+      return res.status(403).json({
+        success: false,
+        code: error.code,
+        error: error.message,
+      });
+    }
+
+    console.error(
+      "[MP OAUTH CONNECT]",
+      error instanceof Error
+        ? error.name
+        : "UnknownError"
+    );
+
+    return res.status(500).json({
+      success: false,
+      error: "No se pudo iniciar la vinculación.",
+    });
   }
 };
 
