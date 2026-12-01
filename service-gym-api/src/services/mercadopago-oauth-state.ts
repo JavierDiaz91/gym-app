@@ -80,7 +80,8 @@ export async function createMercadoPagoOAuthState(
     WHERE u.id = ${input.userId}
       AND u.session_version = ${input.sessionVersion}
       AND u.role = 'admin'
-      AND u.gym_id = g.id
+    AND u.gym_id = g.id
+    AND g.status = 'active'
     RETURNING state_hash
   `;
 
@@ -110,21 +111,24 @@ export async function consumeMercadoPagoOAuthState(
   const stateHash = hashState(state);
 
   const rows = await sql`
-    UPDATE public.mercadopago_oauth_states AS s
-    SET consumed_at = NOW()
-    FROM public.users AS u
-    WHERE s.state_hash = ${stateHash}
-      AND s.consumed_at IS NULL
-      AND s.expires_at > NOW()
-      AND u.id = s.user_id
-      AND u.session_version = s.session_version
-      AND u.role = 'admin'
-      AND u.gym_id = s.gym_id
-    RETURNING
-      s.gym_id,
-      s.user_id,
-      s.session_version
-  `;
+  UPDATE public.mercadopago_oauth_states AS s
+  SET consumed_at = NOW()
+  FROM public.users AS u
+  INNER JOIN public.gyms AS g
+    ON g.id = u.gym_id
+  WHERE s.state_hash = ${stateHash}
+    AND s.consumed_at IS NULL
+    AND s.expires_at > NOW()
+    AND u.id = s.user_id
+    AND u.session_version = s.session_version
+    AND u.role = 'admin'
+    AND u.gym_id = s.gym_id
+    AND g.status = 'active'
+  RETURNING
+    s.gym_id,
+    s.user_id,
+    s.session_version
+`;
 
   if (rows.length !== 1) {
     throw new MercadoPagoOAuthStateError(

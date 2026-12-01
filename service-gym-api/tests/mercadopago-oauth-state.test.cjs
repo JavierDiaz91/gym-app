@@ -37,7 +37,8 @@ require.cache[dbPath] = {
           currentUser.id !== userId ||
           currentUser.gymId !== gymId ||
           currentUser.sessionVersion !== sessionVersion ||
-          currentUser.role !== "admin"
+          currentUser.role !== "admin" ||
+currentUser.gymStatus !== "active"
         ) {
           return [];
         }
@@ -55,27 +56,29 @@ require.cache[dbPath] = {
       }
 
       // Consumir una autorizacion.
-      if (/^\s*UPDATE/.test(text)) {
-        const hash = values[0];
-        const state = states.get(hash);
+      // Consumir una autorizacion.
+if (/^\s*UPDATE/.test(text)) {
+  const hash = values[0];
+  const state = states.get(hash);
 
-        if (
-          !state ||
-          state.consumed_at !== null ||
-          state.expires_at <= currentTime ||
-          state.user_id !== currentUser.id ||
-          state.gym_id !== currentUser.gymId ||
-          state.session_version !==
-            currentUser.sessionVersion ||
-          currentUser.role !== "admin"
-        ) {
-          return [];
-        }
+  if (
+    !state ||
+    state.consumed_at !== null ||
+    state.expires_at <= currentTime ||
+    state.user_id !== currentUser.id ||
+    state.gym_id !== currentUser.gymId ||
+    state.session_version !==
+      currentUser.sessionVersion ||
+    currentUser.role !== "admin" ||
+    currentUser.gymStatus !== "active"
+  ) {
+    return [];
+  }
 
-        state.consumed_at = currentTime;
+  state.consumed_at = currentTime;
 
-        return [{ ...state }];
-      }
+  return [{ ...state }];
+}
 
       // Eliminar autorizaciones antiguas.
       if (/^\s*DELETE FROM/.test(text)) {
@@ -111,11 +114,12 @@ test.beforeEach(() => {
   currentTime = Date.now();
 
   currentUser = {
-    id: USER_ID,
-    gymId: GYM_ID,
-    sessionVersion: SESSION_VERSION,
-    role: "admin",
-  };
+  id: USER_ID,
+  gymId: GYM_ID,
+  sessionVersion: SESSION_VERSION,
+  role: "admin",
+  gymStatus: "active",
+};
 });
 
 function createState(overrides = {}) {
@@ -319,4 +323,52 @@ test("cleans expired states without deleting valid states", async () => {
     await consumeMercadoPagoOAuthState(validState);
 
   assert.equal(result.gymId, GYM_ID);
+});
+
+test("rejects OAuth creation for suspended gyms", async () => {
+  currentUser.gymStatus = "suspended";
+
+  await assert.rejects(
+    () => createState(),
+    { code: "OAUTH_NOT_AUTHORIZED" }
+  );
+
+  assert.equal(states.size, 0);
+});
+
+test("rejects OAuth consumption for suspended gyms", async () => {
+  const state = await createState();
+
+  currentUser.gymStatus = "suspended";
+
+  await assert.rejects(
+    () => consumeMercadoPagoOAuthState(state),
+    { code: "OAUTH_STATE_REJECTED" }
+  );
+});
+
+test("requires active gym in OAuth creation SQL", async () => {
+  await createState();
+
+  assert.match(
+    queries[0].text,
+    /AND\s+g\.status\s*=\s*'active'/
+  );
+});
+
+test("requires active gym in OAuth consumption SQL", async () => {
+  const state = await createState();
+
+  await consumeMercadoPagoOAuthState(state);
+
+  const updateQuery = queries.find(
+    (query) => /^\s*UPDATE/.test(query.text)
+  );
+
+  assert.ok(updateQuery);
+
+  assert.match(
+    updateQuery.text,
+    /AND\s+g\.status\s*=\s*'active'/
+  );
 });
