@@ -265,8 +265,17 @@ export const mercadoPagoCallback = async (
   res.setHeader("Cache-Control", "no-store");
   res.setHeader("Referrer-Policy", "no-referrer");
 
-  const fail = (status: number, code: string) =>
-    res.status(status).json({ success: false, code });
+  const fail = (status: number, code: string) => {
+  console.warn("[MP OAUTH CALLBACK REJECTED]", {
+    status,
+    code,
+  });
+
+  return res.status(status).json({
+    success: false,
+    code,
+  });
+};
 
   const auth = req.auth;
   if (!auth) return fail(401, "authentication_required");
