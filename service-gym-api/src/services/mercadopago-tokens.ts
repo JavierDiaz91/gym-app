@@ -1,3 +1,4 @@
+
 import { randomUUID } from "node:crypto";
 import { sql } from "../db/neon";
 import {
@@ -16,6 +17,7 @@ interface MercadoPagoConfig {
   public_key: string | null;
   mp_user_id: string | null;
   token_expires_at: string | null;
+  live_mode: boolean | null;
 }
 
 interface MercadoPagoTokenResponse {
@@ -24,6 +26,7 @@ interface MercadoPagoTokenResponse {
   public_key?: string;
   user_id: number | string;
   expires_in: number;
+  live_mode: boolean;
 }
 
 export class MercadoPagoTokenError extends Error {
@@ -36,6 +39,10 @@ export class MercadoPagoTokenError extends Error {
   }
 }
 
+// ==================================================
+// 1. VALIDACION DEL GIMNASIO
+// ==================================================
+
 function validateGymId(gymId: number): void {
   if (!Number.isSafeInteger(gymId) || gymId <= 0) {
     throw new MercadoPagoTokenError(
@@ -44,6 +51,10 @@ function validateGymId(gymId: number): void {
     );
   }
 }
+
+// ==================================================
+// 2. CONSULTA DE CREDENCIALES
+// ==================================================
 
 async function getConfig(
   gymId: number
@@ -55,7 +66,8 @@ async function getConfig(
       refresh_token,
       public_key,
       mp_user_id,
-      token_expires_at
+      token_expires_at,
+      live_mode
     FROM public.tenant_payment_configs
     WHERE tenant_id = ${String(gymId)}
       AND provider = 'mercadopago'
@@ -65,7 +77,55 @@ async function getConfig(
   return (rows[0] as MercadoPagoConfig) ?? null;
 }
 
-function isTokenValid(config: MercadoPagoConfig): boolean {
+// ==================================================
+// 3. AISLAMIENTO DE AMBIENTES OAUTH
+// ==================================================
+
+function getExpectedLiveMode(): boolean {
+  const oauthTestMode = process.env.MP_OAUTH_TEST_MODE;
+
+  if (
+    oauthTestMode !== "true" &&
+    oauthTestMode !== "false"
+  ) {
+    throw new MercadoPagoTokenError(
+      "OAUTH_MODE_NOT_CONFIGURED",
+      "El ambiente OAuth de Mercado Pago no esta configurado."
+    );
+  }
+
+  return oauthTestMode === "false";
+}
+
+function validateTokenMode(
+  config: MercadoPagoConfig,
+  expectedLiveMode: boolean
+): void {
+  if (
+    config.live_mode === null ||
+    config.live_mode === undefined
+  ) {
+    throw new MercadoPagoTokenError(
+      "RECONNECT_REQUIRED",
+      "El gimnasio debe volver a vincular Mercado Pago."
+    );
+  }
+
+  if (config.live_mode !== expectedLiveMode) {
+    throw new MercadoPagoTokenError(
+      "TOKEN_MODE_MISMATCH",
+      "Las credenciales pertenecen a otro ambiente."
+    );
+  }
+}
+
+// ==================================================
+// 4. VALIDACION DEL VENCIMIENTO
+// ==================================================
+
+function isTokenValid(
+  config: MercadoPagoConfig
+): boolean {
   if (!config.token_expires_at) {
     return false;
   }
@@ -79,6 +139,10 @@ function isTokenValid(config: MercadoPagoConfig): boolean {
     expiresAt > Date.now() + REFRESH_MARGIN_MS
   );
 }
+
+// ==================================================
+// 5. BLOQUEO DE RENOVACIONES CONCURRENTES
+// ==================================================
 
 async function acquireRefreshLock(
   gymId: number,
@@ -117,8 +181,13 @@ async function releaseRefreshLock(
   `;
 }
 
+// ==================================================
+// 6. RENOVACION CON MERCADO PAGO
+// ==================================================
+
 async function requestTokenRefresh(
-  refreshToken: string
+  refreshToken: string,
+  expectedLiveMode: boolean
 ): Promise<MercadoPagoTokenResponse> {
   const clientId = process.env.MP_CLIENT_ID;
   const clientSecret = process.env.MP_CLIENT_SECRET;
@@ -150,7 +219,10 @@ async function requestTokenRefresh(
           Accept: "application/json",
         },
         body,
-        signal: AbortSignal.timeout(REQUEST_TIMEOUT_MS),
+        redirect: "error",
+        signal: AbortSignal.timeout(
+          REQUEST_TIMEOUT_MS
+        ),
       }
     );
   } catch {
@@ -161,7 +233,9 @@ async function requestTokenRefresh(
   }
 
   if (!response.ok) {
-    const error = await response.json().catch(() => null);
+    const error = await response.json().catch(
+      () => null
+    );
 
     if (error?.error === "invalid_grant") {
       throw new MercadoPagoTokenError(
@@ -176,15 +250,22 @@ async function requestTokenRefresh(
     );
   }
 
-  const data =
-    (await response.json()) as MercadoPagoTokenResponse;
+  const data = (
+    await response.json().catch(() => null)
+  ) as MercadoPagoTokenResponse | null;
 
+  // Validar la estructura de la respuesta.
   if (
+    !data ||
     typeof data.access_token !== "string" ||
     !data.access_token.trim() ||
     typeof data.refresh_token !== "string" ||
     !data.refresh_token.trim() ||
-    !data.user_id ||
+    (
+      typeof data.user_id !== "string" &&
+      typeof data.user_id !== "number"
+    ) ||
+    !/^[0-9]+$/.test(String(data.user_id)) ||
     !Number.isFinite(data.expires_in) ||
     data.expires_in <= 0
   ) {
@@ -194,8 +275,20 @@ async function requestTokenRefresh(
     );
   }
 
+  // Impedir el uso de credenciales de otro ambiente.
+  if (data.live_mode !== expectedLiveMode) {
+    throw new MercadoPagoTokenError(
+      "TOKEN_MODE_MISMATCH",
+      "Las credenciales de Mercado Pago pertenecen a otro ambiente."
+    );
+  }
+
   return data;
 }
+
+// ==================================================
+// 7. OBTENCION SEGURA DEL ACCESS TOKEN
+// ==================================================
 
 export async function getMercadoPagoAccessToken(
   gymId: number
@@ -210,6 +303,12 @@ export async function getMercadoPagoAccessToken(
       "El gimnasio no tiene Mercado Pago vinculado."
     );
   }
+
+  // Determinar el ambiente una sola vez por operacion.
+  const expectedLiveMode = getExpectedLiveMode();
+
+  // Validar antes de descifrar cualquier credencial.
+  validateTokenMode(config, expectedLiveMode);
 
   if (isTokenValid(config)) {
     return decryptMercadoPagoToken(
@@ -234,7 +333,7 @@ export async function getMercadoPagoAccessToken(
   }
 
   try {
-    // Consultamos nuevamente despues de adquirir el bloqueo.
+    // Consultar nuevamente despues de adquirir el bloqueo.
     const current = await getConfig(gymId);
 
     if (!current) {
@@ -244,6 +343,10 @@ export async function getMercadoPagoAccessToken(
       );
     }
 
+    // Validar nuevamente el ambiente de las credenciales.
+    validateTokenMode(current, expectedLiveMode);
+
+    // Otra operacion podria haber renovado el token.
     if (isTokenValid(current)) {
       return decryptMercadoPagoToken(
         current.access_token,
@@ -266,10 +369,11 @@ export async function getMercadoPagoAccessToken(
     );
 
     const renewed = await requestTokenRefresh(
-      refreshToken
+      refreshToken,
+      expectedLiveMode
     );
 
-    // Verificamos que la cuenta siga siendo la misma.
+    // Verificar que la cuenta siga siendo la misma.
     if (
       String(renewed.user_id) !==
       String(current.mp_user_id)
@@ -280,6 +384,7 @@ export async function getMercadoPagoAccessToken(
       );
     }
 
+    // Cifrar las nuevas credenciales.
     const encryptedAccess = encryptMercadoPagoToken(
       renewed.access_token,
       gymId,
@@ -296,6 +401,8 @@ export async function getMercadoPagoAccessToken(
       Date.now() + renewed.expires_in * 1000
     ).toISOString();
 
+    // Guardar solamente si se mantiene el contexto
+    // de cuenta, bloqueo y ambiente autorizado.
     const rows = await sql`
       UPDATE public.tenant_payment_configs
       SET
@@ -314,6 +421,7 @@ export async function getMercadoPagoAccessToken(
         AND mp_user_id = ${String(current.mp_user_id)}
         AND refresh_lock_id = ${lockId}::uuid
         AND refresh_lock_until > NOW()
+        AND live_mode = ${expectedLiveMode}::boolean
       RETURNING tenant_id
     `;
 

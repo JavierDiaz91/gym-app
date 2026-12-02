@@ -154,15 +154,30 @@ export const connectMercadoPago = async (
     }
 
     const clientId = process.env.MP_CLIENT_ID;
+    const clientSecret = process.env.MP_CLIENT_SECRET;
     const redirectUri = getOAuthRedirectUri();
 
-    if (!clientId || !redirectUri) {
+    if (!clientId || !clientSecret || !redirectUri) {
       return res.status(500).json({
+        success: false,
         code: "MP_CONFIGURATION_ERROR",
         error: "La integración con Mercado Pago no está configurada.",
       });
     }
 
+    // Validar el ambiente OAuth antes de crear el estado.
+    const oauthTestMode = process.env.MP_OAUTH_TEST_MODE;
+
+    if (
+      oauthTestMode !== "true" &&
+      oauthTestMode !== "false"
+    ) {
+      return res.status(503).json({
+        success: false,
+        code: "OAUTH_MODE_NOT_CONFIGURED",
+        error: "El ambiente OAuth de Mercado Pago no está configurado.",
+      });
+    }
     const browserBinding = req.body?.browserBinding;
     if (typeof browserBinding !== "string" ||
         !/^[A-Za-z0-9_-]{43}$/.test(browserBinding)) {
@@ -255,10 +270,25 @@ export const mercadoPagoCallback = async (
     const redirectUri = getOAuthRedirectUri();
     const clientId = process.env.MP_CLIENT_ID;
     const clientSecret = process.env.MP_CLIENT_SECRET;
+
     if (!redirectUri || !clientId || !clientSecret) {
       return fail(500, "configuration_error");
     }
 
+    // Validar el ambiente antes de consumir OAuth State.
+    const oauthTestMode = process.env.MP_OAUTH_TEST_MODE;
+
+    if (
+      oauthTestMode !== "true" &&
+      oauthTestMode !== "false"
+    ) {
+      return fail(503, "oauth_mode_not_configured");
+    }
+
+    const useOAuthTestToken = oauthTestMode === "true";
+
+    // Consumir el estado solamente cuando la
+    // configuracion OAuth es valida.
     const stateData = await consumeMercadoPagoOAuthState(
       state,
       browserBinding,
@@ -268,8 +298,8 @@ export const mercadoPagoCallback = async (
         sessionVersion: auth.sessionVersion,
       }
     );
-    const gymId = stateData.gymId;
 
+    const gymId = stateData.gymId;
     const response = await fetch(
       "https://api.mercadopago.com/oauth/token",
       {
@@ -286,6 +316,7 @@ export const mercadoPagoCallback = async (
   code,
   redirect_uri: redirectUri,
   code_verifier: stateData.codeVerifier,
+  test_token: useOAuthTestToken ? "true" : "false",
 }),
         redirect: "error",
         signal: AbortSignal.timeout(15000),
@@ -301,7 +332,7 @@ export const mercadoPagoCallback = async (
       return fail(502, "token_exchange_failed");
     }
 
-    const data = await response.json();
+    const data = await response.json().catch(() => null);
 
     if (
       !data ||
@@ -316,6 +347,10 @@ export const mercadoPagoCallback = async (
       return fail(502, "invalid_token_response");
     }
 
+    // Impedir el almacenamiento de tokens de otro ambiente.
+if (data.live_mode !== !useOAuthTestToken) {
+  return fail(502, "oauth_token_mode_mismatch");
+}
     const encryptedAccessToken =
       encryptMercadoPagoToken(
         data.access_token,
@@ -341,58 +376,63 @@ export const mercadoPagoCallback = async (
 
     // Verificar nuevamente el contexto de autorización
     // antes de guardar las credenciales.
-    const rows = await sql`
-      INSERT INTO public.tenant_payment_configs (
-        tenant_id,
-        provider,
-        access_token,
-        refresh_token,
-        public_key,
-        mp_user_id,
-        token_expires_at,
-        refresh_lock_id,
-        refresh_lock_until,
-        updated_at
-      )
-      SELECT
-        ${String(gymId)},
-        'mercadopago',
-        ${encryptedAccessToken},
-        ${encryptedRefreshToken},
-        ${publicKey},
-        ${String(data.user_id)},
-        ${tokenExpiresAt}::timestamptz,
-        NULL,
-        NULL,
-        NOW()
-      FROM public.users AS u
-      INNER JOIN public.gyms AS g
-        ON g.id = u.gym_id
-      WHERE u.id = ${stateData.userId}
-        AND u.session_version = ${stateData.sessionVersion}
-        AND u.role = 'admin'
-        AND u.gym_id = ${gymId}
-        AND g.status = 'active'
-        AND public.kivra_gym_module_enabled(
-  g.id,
-  'payments'::text,
-  'admin'::text
-) = true
 
-      ON CONFLICT (tenant_id)
-      DO UPDATE SET
-        access_token = EXCLUDED.access_token,
-        refresh_token = EXCLUDED.refresh_token,
-        public_key = EXCLUDED.public_key,
-        mp_user_id = EXCLUDED.mp_user_id,
-        token_expires_at = EXCLUDED.token_expires_at,
-        refresh_lock_id = NULL,
-        refresh_lock_until = NULL,
-        updated_at = NOW()
-      WHERE tenant_payment_configs.provider = 'mercadopago'
+const rows = await sql`
+  INSERT INTO public.tenant_payment_configs (
+    tenant_id,
+    provider,
+    access_token,
+    refresh_token,
+    public_key,
+    mp_user_id,
+    token_expires_at,
+    live_mode,
+    refresh_lock_id,
+    refresh_lock_until,
+    updated_at
+  )
+  SELECT
+    ${String(gymId)},
+    'mercadopago',
+    ${encryptedAccessToken},
+    ${encryptedRefreshToken},
+    ${publicKey},
+    ${String(data.user_id)},
+    ${tokenExpiresAt}::timestamptz,
+    ${data.live_mode}::boolean,
+    NULL,
+    NULL,
+    NOW()
+  FROM public.users AS u
+  INNER JOIN public.gyms AS g
+    ON g.id = u.gym_id
+  WHERE u.id = ${stateData.userId}
+    AND u.session_version = ${stateData.sessionVersion}
+    AND u.role = 'admin'
+    AND u.gym_id = ${gymId}
+    AND g.status = 'active'
+    AND public.kivra_gym_module_enabled(
+      g.id,
+      'payments'::text,
+      'admin'::text
+    ) = true
 
-      RETURNING tenant_id
-    `;
+  ON CONFLICT (tenant_id)
+  DO UPDATE SET
+    access_token = EXCLUDED.access_token,
+    refresh_token = EXCLUDED.refresh_token,
+    public_key = EXCLUDED.public_key,
+    mp_user_id = EXCLUDED.mp_user_id,
+    token_expires_at = EXCLUDED.token_expires_at,
+    live_mode = EXCLUDED.live_mode,
+    refresh_lock_id = NULL,
+    refresh_lock_until = NULL,
+    updated_at = NOW()
+  WHERE tenant_payment_configs.provider = 'mercadopago'
+
+  RETURNING tenant_id
+`;
+
 
     if (rows.length !== 1) {
       return fail(403, "authorization_revoked");
@@ -569,7 +609,7 @@ export const createPreference = async (req: AuthenticatedRequest, res: Response)
       });
     }
 
-    
+
 const tenantId = Number(member.gym_id);
 const tenantIdParam = String(tenantId);
 
@@ -833,7 +873,7 @@ export const handleWebhook = async (req: Request, res: Response) => {
       !!testSellerUserId &&
       notificationUserId === testSellerUserId;
 
-    
+
 let config: {
   tenant_id: string;
   access_token: string;

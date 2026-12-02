@@ -1,3 +1,4 @@
+
 const test = require("node:test");
 const assert = require("node:assert/strict");
 const path = require("node:path");
@@ -24,6 +25,8 @@ let providerResponse;
 
 const originalFetch = global.fetch;
 
+
+// Simulacion de la base de datos.
 require.cache[dbPath] = {
   id: dbPath,
   filename: dbPath,
@@ -42,6 +45,20 @@ require.cache[dbPath] = {
       // Guardar credenciales renovadas.
       if (/SET\s+access_token\s*=\s*\?/.test(text)) {
         if (!locked || !config) return [];
+
+        // Verificar que el UPDATE incluya el ambiente.
+        assert.match(
+          text,
+          /AND\s+live_mode\s*=\s*\?::boolean/
+        );
+
+        const expectedLiveMode =
+          values[values.length - 1];
+
+        // Impedir actualizaciones de otro ambiente.
+        if (config.live_mode !== expectedLiveMode) {
+          return [];
+        }
 
         config.access_token = values[0];
         config.refresh_token = values[1];
@@ -80,16 +97,19 @@ require.cache[dbPath] = {
   },
 };
 
+
 const {
   getMercadoPagoAccessToken,
 } = require("../dist/services/mercadopago-tokens.js");
 
+// Configuracion inicial de cada prueba.
 test.beforeEach(() => {
   process.env.MP_TOKEN_ENCRYPTION_KEY =
     randomBytes(32).toString("hex");
 
   process.env.MP_CLIENT_ID = "fake-client";
   process.env.MP_CLIENT_SECRET = "fake-secret";
+  process.env.MP_OAUTH_TEST_MODE = "true";
 
   locked = false;
   queries = [];
@@ -97,14 +117,23 @@ test.beforeEach(() => {
 
   config = {
     tenant_id: String(GYM_ID),
+
     access_token: encryptMercadoPagoToken(
-      "ACCESS-ORIGINAL", GYM_ID, "access_token"
+      "ACCESS-ORIGINAL",
+      GYM_ID,
+      "access_token"
     ),
+
     refresh_token: encryptMercadoPagoToken(
-      "REFRESH-ORIGINAL", GYM_ID, "refresh_token"
+      "REFRESH-ORIGINAL",
+      GYM_ID,
+      "refresh_token"
     ),
+
     public_key: "FAKE-PUBLIC-KEY",
     mp_user_id: SELLER_ID,
+    live_mode: false,
+
     token_expires_at: new Date(
       Date.now() + 3600000
     ).toISOString(),
@@ -116,6 +145,7 @@ test.beforeEach(() => {
     public_key: "NEW-PUBLIC-KEY",
     user_id: SELLER_ID,
     expires_in: 3600,
+    live_mode: false,
   };
 
   global.fetch = async () => {
@@ -133,19 +163,26 @@ test.beforeEach(() => {
   };
 });
 
+// Limpiar configuracion despues de cada prueba.
 test.afterEach(() => {
   global.fetch = originalFetch;
 
   delete process.env.MP_TOKEN_ENCRYPTION_KEY;
   delete process.env.MP_CLIENT_ID;
   delete process.env.MP_CLIENT_SECRET;
+  delete process.env.MP_OAUTH_TEST_MODE;
 });
 
+// Forzar vencimiento de un token.
 function expireToken() {
   config.token_expires_at = new Date(
     Date.now() - 60000
   ).toISOString();
 }
+
+// ==================================================
+// 1. VALIDACION GENERAL DE CREDENCIALES
+// ==================================================
 
 test("rejects invalid gym identifiers", async () => {
   await assert.rejects(
@@ -171,6 +208,10 @@ test("returns a valid token without refreshing", async () => {
   assert.equal(token, "ACCESS-ORIGINAL");
   assert.equal(providerCalls, 0);
 });
+
+// ==================================================
+// 2. RENOVACION Y CIFRADO DE CREDENCIALES
+// ==================================================
 
 test("refreshes expired credentials", async () => {
   expireToken();
@@ -227,6 +268,10 @@ test("refreshes credentials close to expiration", async () => {
   assert.equal(providerCalls, 1);
 });
 
+// ==================================================
+// 3. CONCURRENCIA Y SEGURIDAD DE LA CUENTA
+// ==================================================
+
 test("rejects a refresh when another operation holds the lock", async () => {
   expireToken();
   locked = true;
@@ -263,6 +308,10 @@ test("rejects a different Mercado Pago account", async () => {
 
   assert.equal(locked, false);
 });
+
+// ==================================================
+// 4. ERRORES DEL PROVEEDOR
+// ==================================================
 
 test("handles rejected refresh credentials", async () => {
   expireToken();
@@ -305,5 +354,250 @@ test("rejects invalid provider responses", async () => {
     { code: "INVALID_PROVIDER_RESPONSE" }
   );
 
+  assert.equal(locked, false);
+});
+
+// ==================================================
+// 5. AISLAMIENTO DE AMBIENTES DURANTE LA RENOVACION
+// ==================================================
+
+test("rejects refresh when OAuth mode is missing", async () => {
+  expireToken();
+
+  delete process.env.MP_OAUTH_TEST_MODE;
+
+  await assert.rejects(
+    () => getMercadoPagoAccessToken(GYM_ID),
+    { code: "OAUTH_MODE_NOT_CONFIGURED" }
+  );
+
+  assert.equal(providerCalls, 0);
+  assert.equal(locked, false);
+});
+
+test("rejects production tokens in test mode", async () => {
+  expireToken();
+
+  providerResponse.live_mode = true;
+
+  const originalAccess = config.access_token;
+  const originalRefresh = config.refresh_token;
+
+  await assert.rejects(
+    () => getMercadoPagoAccessToken(GYM_ID),
+    { code: "TOKEN_MODE_MISMATCH" }
+  );
+
+  assert.equal(providerCalls, 1);
+  assert.equal(config.access_token, originalAccess);
+  assert.equal(config.refresh_token, originalRefresh);
+  assert.equal(locked, false);
+});
+
+test("rejects test tokens in production mode", async () => {
+  expireToken();
+
+  process.env.MP_OAUTH_TEST_MODE = "false";
+  config.live_mode = true;
+  providerResponse.live_mode = false;
+
+  const originalAccess = config.access_token;
+  const originalRefresh = config.refresh_token;
+
+  await assert.rejects(
+    () => getMercadoPagoAccessToken(GYM_ID),
+    { code: "TOKEN_MODE_MISMATCH" }
+  );
+
+  assert.equal(providerCalls, 1);
+  assert.equal(config.access_token, originalAccess);
+  assert.equal(config.refresh_token, originalRefresh);
+  assert.equal(locked, false);
+});
+
+test("rejects tokens without live_mode", async () => {
+  expireToken();
+
+  delete providerResponse.live_mode;
+
+  await assert.rejects(
+    () => getMercadoPagoAccessToken(GYM_ID),
+    { code: "TOKEN_MODE_MISMATCH" }
+  );
+
+  assert.equal(providerCalls, 1);
+  assert.equal(locked, false);
+});
+
+test("accepts production tokens in production mode", async () => {
+  expireToken();
+
+  process.env.MP_OAUTH_TEST_MODE = "false";
+  config.live_mode = true;
+  providerResponse.live_mode = true;
+
+  const token = await getMercadoPagoAccessToken(GYM_ID);
+
+  assert.equal(token, "ACCESS-RENOVADO");
+  assert.equal(providerCalls, 1);
+  assert.equal(locked, false);
+});
+
+// ==================================================
+// 6. AISLAMIENTO DE TOKENS ALMACENADOS
+// ==================================================
+
+test("rejects stored production tokens in test mode", async () => {
+  config.live_mode = true;
+
+  await assert.rejects(
+    () => getMercadoPagoAccessToken(GYM_ID),
+    { code: "TOKEN_MODE_MISMATCH" }
+  );
+
+  assert.equal(providerCalls, 0);
+  assert.equal(locked, false);
+});
+
+test("rejects stored test tokens in production mode", async () => {
+  process.env.MP_OAUTH_TEST_MODE = "false";
+
+  await assert.rejects(
+    () => getMercadoPagoAccessToken(GYM_ID),
+    { code: "TOKEN_MODE_MISMATCH" }
+  );
+
+  assert.equal(providerCalls, 0);
+  assert.equal(locked, false);
+});
+
+test("rejects stored tokens with unknown environment", async () => {
+  config.live_mode = null;
+
+  await assert.rejects(
+    () => getMercadoPagoAccessToken(GYM_ID),
+    { code: "RECONNECT_REQUIRED" }
+  );
+
+  assert.equal(providerCalls, 0);
+  assert.equal(locked, false);
+});
+
+test("rejects valid tokens when OAuth mode is missing", async () => {
+  delete process.env.MP_OAUTH_TEST_MODE;
+
+  await assert.rejects(
+    () => getMercadoPagoAccessToken(GYM_ID),
+    { code: "OAUTH_MODE_NOT_CONFIGURED" }
+  );
+
+  assert.equal(providerCalls, 0);
+  assert.equal(locked, false);
+});
+
+test("rejects invalid OAuth mode configuration", async () => {
+  process.env.MP_OAUTH_TEST_MODE = "invalid";
+
+  await assert.rejects(
+    () => getMercadoPagoAccessToken(GYM_ID),
+    { code: "OAUTH_MODE_NOT_CONFIGURED" }
+  );
+
+  assert.equal(providerCalls, 0);
+  assert.equal(locked, false);
+});
+
+test("accepts stored production tokens in production mode", async () => {
+  process.env.MP_OAUTH_TEST_MODE = "false";
+  config.live_mode = true;
+
+  const token = await getMercadoPagoAccessToken(GYM_ID);
+
+  assert.equal(token, "ACCESS-ORIGINAL");
+  assert.equal(providerCalls, 0);
+  assert.equal(locked, false);
+});
+
+
+test("rejects environment changes after acquiring the lock", async () => {
+  expireToken();
+
+  const originalSql = require.cache[dbPath].exports.sql;
+
+  require.cache[dbPath].exports.sql = async (
+    strings,
+    ...values
+  ) => {
+    const result = await originalSql(strings, ...values);
+
+    if (
+      /SET\s+refresh_lock_id\s*=\s*\?::uuid/.test(
+        strings.join("?")
+      )
+    ) {
+      config.live_mode = true;
+    }
+
+    return result;
+  };
+
+  try {
+    await assert.rejects(
+      () => getMercadoPagoAccessToken(GYM_ID),
+      { code: "TOKEN_MODE_MISMATCH" }
+    );
+
+    assert.equal(providerCalls, 0);
+    assert.equal(locked, false);
+  } finally {
+    require.cache[dbPath].exports.sql = originalSql;
+  }
+});
+
+test("rejects environment changes during token refresh", async () => {
+  expireToken();
+
+  const originalAccess = config.access_token;
+  const originalRefresh = config.refresh_token;
+
+  const simulatedFetch = global.fetch;
+
+  global.fetch = async (...args) => {
+    config.live_mode = true;
+    return simulatedFetch(...args);
+  };
+
+  await assert.rejects(
+    () => getMercadoPagoAccessToken(GYM_ID),
+    { code: "REFRESH_LOCK_LOST" }
+  );
+
+  assert.equal(providerCalls, 1);
+  assert.equal(config.access_token, originalAccess);
+  assert.equal(config.refresh_token, originalRefresh);
+  assert.equal(locked, false);
+});
+
+test("rejects unknown environment during token refresh", async () => {
+  expireToken();
+
+  const originalAccess = config.access_token;
+  const originalRefresh = config.refresh_token;
+
+  const simulatedFetch = global.fetch;
+
+  global.fetch = async (...args) => {
+    config.live_mode = null;
+    return simulatedFetch(...args);
+  };
+
+  await assert.rejects(
+    () => getMercadoPagoAccessToken(GYM_ID),
+    { code: "REFRESH_LOCK_LOST" }
+  );
+
+  assert.equal(providerCalls, 1);
+  assert.equal(config.access_token, originalAccess);
+  assert.equal(config.refresh_token, originalRefresh);
   assert.equal(locked, false);
 });
