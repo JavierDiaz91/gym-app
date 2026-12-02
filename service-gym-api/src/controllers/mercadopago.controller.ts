@@ -21,6 +21,10 @@ import {
   MercadoPagoTokenError,
 } from "../services/mercadopago-tokens";
 
+import {
+  resolveMercadoPagoTokenMode,
+} from "../services/mercadopago-token-mode";
+
 function useTestCredentialsForTenant(
   tenantId: string
 ): boolean {
@@ -390,17 +394,15 @@ export const mercadoPagoCallback = async (
     }
 
     // Impedir el almacenamiento de tokens de otro ambiente.
-if (data.live_mode !== !useOAuthTestToken) {
-  console.warn("[MP OAUTH MODE MISMATCH]", {
-    expectedLiveMode: !useOAuthTestToken,
-    receivedLiveMode:
-      typeof data.live_mode === "boolean"
-        ? data.live_mode
-        : "invalid_or_missing",
-    receivedType: typeof data.live_mode,
-    requestedTestToken: useOAuthTestToken,
-  });
+const resolvedLiveMode = resolveMercadoPagoTokenMode(
+  data.access_token,
+  data.live_mode
+);
 
+if (
+  resolvedLiveMode === null ||
+  resolvedLiveMode !== !useOAuthTestToken
+) {
   return fail(502, "oauth_token_mode_mismatch");
 }
     const encryptedAccessToken =
@@ -451,7 +453,7 @@ const rows = await sql`
     ${publicKey},
     ${String(data.user_id)},
     ${tokenExpiresAt}::timestamptz,
-    ${data.live_mode}::boolean,
+   ${resolvedLiveMode}::boolean,
     NULL,
     NULL,
     NOW()

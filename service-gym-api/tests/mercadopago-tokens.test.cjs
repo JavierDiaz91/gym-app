@@ -1,4 +1,3 @@
-
 const test = require("node:test");
 const assert = require("node:assert/strict");
 const path = require("node:path");
@@ -140,7 +139,7 @@ test.beforeEach(() => {
   };
 
   providerResponse = {
-    access_token: "ACCESS-RENOVADO",
+    access_token: "TEST-ACCESS-RENOVADO",
     refresh_token: "REFRESH-RENOVADO",
     public_key: "NEW-PUBLIC-KEY",
     user_id: SELLER_ID,
@@ -218,7 +217,7 @@ test("refreshes expired credentials", async () => {
 
   const token = await getMercadoPagoAccessToken(GYM_ID);
 
-  assert.equal(token, "ACCESS-RENOVADO");
+  assert.equal(token, "TEST-ACCESS-RENOVADO");
   assert.equal(providerCalls, 1);
   assert.equal(locked, false);
 });
@@ -230,7 +229,7 @@ test("stores renewed credentials encrypted", async () => {
 
   assert.notEqual(
     config.access_token,
-    "ACCESS-RENOVADO"
+    "TEST-ACCESS-RENOVADO"
   );
 
   assert.notEqual(
@@ -244,7 +243,7 @@ test("stores renewed credentials encrypted", async () => {
       GYM_ID,
       "access_token"
     ),
-    "ACCESS-RENOVADO"
+    "TEST-ACCESS-RENOVADO"
   );
 
   assert.equal(
@@ -264,7 +263,7 @@ test("refreshes credentials close to expiration", async () => {
 
   const token = await getMercadoPagoAccessToken(GYM_ID);
 
-  assert.equal(token, "ACCESS-RENOVADO");
+  assert.equal(token, "TEST-ACCESS-RENOVADO");
   assert.equal(providerCalls, 1);
 });
 
@@ -378,6 +377,7 @@ test("rejects refresh when OAuth mode is missing", async () => {
 test("rejects production tokens in test mode", async () => {
   expireToken();
 
+  providerResponse.access_token = "APP_USR-ACCESS-RENOVADO";
   providerResponse.live_mode = true;
 
   const originalAccess = config.access_token;
@@ -415,8 +415,9 @@ test("rejects test tokens in production mode", async () => {
   assert.equal(locked, false);
 });
 
-test("rejects tokens without live_mode", async () => {
+test("rejects APP_USR tokens without live_mode", async () => {
   expireToken();
+  providerResponse.access_token = "APP_USR-ACCESS-RENOVADO";
 
   delete providerResponse.live_mode;
 
@@ -434,11 +435,12 @@ test("accepts production tokens in production mode", async () => {
 
   process.env.MP_OAUTH_TEST_MODE = "false";
   config.live_mode = true;
+  providerResponse.access_token = "APP_USR-ACCESS-RENOVADO";
   providerResponse.live_mode = true;
 
   const token = await getMercadoPagoAccessToken(GYM_ID);
 
-  assert.equal(token, "ACCESS-RENOVADO");
+  assert.equal(token, "APP_USR-ACCESS-RENOVADO");
   assert.equal(providerCalls, 1);
   assert.equal(locked, false);
 });
@@ -599,5 +601,32 @@ test("rejects unknown environment during token refresh", async () => {
   assert.equal(providerCalls, 1);
   assert.equal(config.access_token, originalAccess);
   assert.equal(config.refresh_token, originalRefresh);
+  assert.equal(locked, false);
+});
+
+// Regresiones de la resolucion del ambiente OAuth.
+test("accepts TEST refresh tokens without live_mode", async () => {
+  expireToken();
+  delete providerResponse.live_mode;
+  const token = await getMercadoPagoAccessToken(GYM_ID);
+  assert.equal(token, "TEST-ACCESS-RENOVADO");
+  assert.equal(config.live_mode, false);
+  assert.equal(decryptMercadoPagoToken(config.access_token, GYM_ID, "access_token"), token);
+  assert.equal(providerCalls, 1);
+  assert.equal(locked, false);
+});
+
+test("rejects contradictory TEST token with live_mode true", async () => {
+  expireToken();
+  providerResponse.live_mode = true;
+  const originalAccess = config.access_token;
+  const originalRefresh = config.refresh_token;
+  await assert.rejects(
+    () => getMercadoPagoAccessToken(GYM_ID),
+    { code: "TOKEN_MODE_MISMATCH" }
+  );
+  assert.equal(config.access_token, originalAccess);
+  assert.equal(config.refresh_token, originalRefresh);
+  assert.equal(providerCalls, 1);
   assert.equal(locked, false);
 });

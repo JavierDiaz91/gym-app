@@ -379,7 +379,7 @@ test("callback rejects missing client secret before consuming state", async () =
 
 function createProviderResponse(overrides = {}) {
   return {
-    access_token: "FAKE-ACCESS-TOKEN",
+    access_token: "TEST-FAKE-ACCESS-TOKEN",
     refresh_token: "FAKE-REFRESH-TOKEN",
     public_key: "FAKE-PUBLIC-KEY",
     user_id: 123456789,
@@ -434,7 +434,10 @@ function mockProviderResponse(data, status = 200) {
 
 test("callback rejects production tokens in test mode", async () => {
   mockProviderResponse(
-    createProviderResponse({ live_mode: true })
+    createProviderResponse({
+      access_token: "APP_USR-FAKE-ACCESS-TOKEN",
+      live_mode: true,
+    })
   );
 
   const res = createResponse();
@@ -472,8 +475,10 @@ test("callback rejects test tokens in production mode", async () => {
   assert.equal(databaseCalls, 0);
 });
 
-test("callback rejects tokens without live_mode", async () => {
-  const data = createProviderResponse();
+test("callback rejects APP_USR tokens without live_mode", async () => {
+  const data = createProviderResponse({
+    access_token: "APP_USR-FAKE-ACCESS-TOKEN",
+  });
 
   delete data.live_mode;
 
@@ -680,7 +685,7 @@ test("callback stores test credentials encrypted", async () => {
 
   assert.notEqual(
     encryptedAccess,
-    "FAKE-ACCESS-TOKEN"
+    "TEST-FAKE-ACCESS-TOKEN"
   );
 
   assert.notEqual(
@@ -697,7 +702,7 @@ test("callback stores test credentials encrypted", async () => {
       GYM_ID,
       "access_token"
     ),
-    "FAKE-ACCESS-TOKEN"
+    "TEST-FAKE-ACCESS-TOKEN"
   );
 
   assert.equal(
@@ -719,7 +724,7 @@ test("callback stores test credentials encrypted", async () => {
 
   assert.equal(
     JSON.stringify(query.values).includes(
-      "FAKE-ACCESS-TOKEN"
+      "TEST-FAKE-ACCESS-TOKEN"
     ),
     false
   );
@@ -740,7 +745,10 @@ test("callback stores production mode correctly", async () => {
   ];
 
   mockProviderResponse(
-    createProviderResponse({ live_mode: true })
+    createProviderResponse({
+      access_token: "APP_USR-FAKE-ACCESS-TOKEN",
+      live_mode: true,
+    })
   );
 
   const res = createResponse();
@@ -877,4 +885,33 @@ test("callback revalidates authorization in storage query", async () => {
     query.values.slice(7),
     [27, 0, GYM_ID]
   );
+});
+
+
+test("callback accepts TEST token without live_mode and stores sandbox mode", async () => {
+  databaseResult = [{ tenant_id: String(GYM_ID) }];
+  const data = createProviderResponse();
+  delete data.live_mode;
+  mockProviderResponse(data);
+
+  const res = createResponse();
+  await mercadoPagoCallback(createCallbackRequest(), res);
+
+  assert.equal(res.statusCode, 200);
+  assert.equal(res.body.success, true);
+  assert.equal(databaseCalls, 1);
+  assert.equal(databaseQueries[0].values[6], false);
+  assert.equal(
+    decryptMercadoPagoToken(databaseQueries[0].values[1], GYM_ID, "access_token"),
+    "TEST-FAKE-ACCESS-TOKEN"
+  );
+});
+
+test("callback rejects TEST token with contradictory live_mode", async () => {
+  mockProviderResponse(createProviderResponse({ live_mode: true }));
+  const res = createResponse();
+  await mercadoPagoCallback(createCallbackRequest(), res);
+  assert.equal(res.statusCode, 502);
+  assert.equal(res.body.code, "oauth_token_mode_mismatch");
+  assert.equal(databaseCalls, 0);
 });

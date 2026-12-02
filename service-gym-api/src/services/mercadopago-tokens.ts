@@ -1,4 +1,6 @@
-
+import {
+  resolveMercadoPagoTokenMode,
+} from "./mercadopago-token-mode";
 import { randomUUID } from "node:crypto";
 import { sql } from "../db/neon";
 import {
@@ -26,7 +28,7 @@ interface MercadoPagoTokenResponse {
   public_key?: string;
   user_id: number | string;
   expires_in: number;
-  live_mode: boolean;
+  live_mode?: boolean;
 }
 
 export class MercadoPagoTokenError extends Error {
@@ -274,15 +276,20 @@ async function requestTokenRefresh(
       "Mercado Pago devolvio credenciales invalidas."
     );
   }
+const resolvedLiveMode = resolveMercadoPagoTokenMode(
+  data.access_token,
+  data.live_mode
+);
 
-  // Impedir el uso de credenciales de otro ambiente.
-  if (data.live_mode !== expectedLiveMode) {
-    throw new MercadoPagoTokenError(
-      "TOKEN_MODE_MISMATCH",
-      "Las credenciales de Mercado Pago pertenecen a otro ambiente."
-    );
-  }
-
+if (
+  resolvedLiveMode === null ||
+  resolvedLiveMode !== expectedLiveMode
+) {
+  throw new MercadoPagoTokenError(
+    "TOKEN_MODE_MISMATCH",
+    "Las credenciales de Mercado Pago pertenecen a otro ambiente."
+  );
+}
   return data;
 }
 
