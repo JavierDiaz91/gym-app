@@ -1,3 +1,4 @@
+import { ConnectMercadoPagoButton } from "./ConnectMercadoPagoButton";
 import { getPaymentsHistory, getSession } from "@/app/actions";
 import { sql } from "@/lib/db";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
@@ -123,6 +124,9 @@ export default async function PagosPage({ searchParams }: PagosPageProps) {
           <p className="text-muted-foreground">Gestión de cobros y emisión de recibos</p>
         </div>
         <div className="flex gap-2 flex-wrap">
+                             {session?.role === "admin" && (
+            <ConnectMercadoPagoButton />
+          )}
           {process.env.ENABLE_FLEXIBLE_PASS_SALES === "true" && (
             <RegistrarPaseFlexibleDialog members={members} plans={plans.filter(p => ["fixed_days", "entry_pack"].includes(p.access_mode))} />
           )}

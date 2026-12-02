@@ -5,6 +5,8 @@ const { randomBytes } = require("node:crypto");
 const {
   encryptMercadoPagoToken,
   decryptMercadoPagoToken,
+  encryptMercadoPagoPkceVerifier,
+  decryptMercadoPagoPkceVerifier,
 } = require("../dist/services/mercadopago-crypto.js");
 
 const GYM_ID = 7;
@@ -153,4 +155,184 @@ test("rejects malformed encrypted credentials", () => {
       "invalid-token", GYM_ID, "access_token"
     )
   );
+});
+
+
+// ======================================================
+// Seguridad OAuth PKCE - Kivra SaaS
+// ======================================================
+
+const PKCE_VERIFIER = randomBytes(32).toString("base64url");
+const STATE_HASH = randomBytes(32).toString("hex");
+
+test("PKCE encrypts verifier without exposing plaintext", () => {
+  const encrypted = encryptMercadoPagoPkceVerifier(
+    PKCE_VERIFIER,
+    GYM_ID,
+    STATE_HASH
+  );
+
+  assert.notEqual(encrypted, PKCE_VERIFIER);
+  assert.ok(!encrypted.includes(PKCE_VERIFIER));
+  assert.ok(encrypted.startsWith("v1:"));
+});
+
+test("PKCE decrypts the original verifier", () => {
+  const encrypted = encryptMercadoPagoPkceVerifier(
+    PKCE_VERIFIER,
+    GYM_ID,
+    STATE_HASH
+  );
+
+  assert.equal(
+    decryptMercadoPagoPkceVerifier(
+      encrypted,
+      GYM_ID,
+      STATE_HASH
+    ),
+    PKCE_VERIFIER
+  );
+});
+
+test("PKCE rejects invalid verifier formats", () => {
+  for (const verifier of [
+    "",
+    "short-verifier",
+    "A".repeat(42),
+    "A".repeat(44),
+    "!".repeat(43),
+  ]) {
+    assert.throws(() =>
+      encryptMercadoPagoPkceVerifier(
+        verifier,
+        GYM_ID,
+        STATE_HASH
+      )
+    );
+  }
+});
+
+test("PKCE rejects verifiers from another gym", () => {
+  const encrypted = encryptMercadoPagoPkceVerifier(
+    PKCE_VERIFIER,
+    GYM_ID,
+    STATE_HASH
+  );
+
+  assert.throws(() =>
+    decryptMercadoPagoPkceVerifier(
+      encrypted,
+      GYM_ID + 1,
+      STATE_HASH
+    )
+  );
+});
+
+test("PKCE rejects verifiers from another OAuth state", () => {
+  const encrypted = encryptMercadoPagoPkceVerifier(
+    PKCE_VERIFIER,
+    GYM_ID,
+    STATE_HASH
+  );
+
+  const anotherStateHash =
+    randomBytes(32).toString("hex");
+
+  assert.throws(() =>
+    decryptMercadoPagoPkceVerifier(
+      encrypted,
+      GYM_ID,
+      anotherStateHash
+    )
+  );
+});
+
+test("PKCE rejects tampered encrypted verifiers", () => {
+  const encrypted = encryptMercadoPagoPkceVerifier(
+    PKCE_VERIFIER,
+    GYM_ID,
+    STATE_HASH
+  );
+
+  const tampered =
+    encrypted.slice(0, -1) +
+    (encrypted.endsWith("0") ? "1" : "0");
+
+  assert.throws(() =>
+    decryptMercadoPagoPkceVerifier(
+      tampered,
+      GYM_ID,
+      STATE_HASH
+    )
+  );
+});
+
+test("PKCE cannot be decrypted as a Mercado Pago token", () => {
+  const encrypted = encryptMercadoPagoPkceVerifier(
+    PKCE_VERIFIER,
+    GYM_ID,
+    STATE_HASH
+  );
+
+  for (const kind of ["access_token", "refresh_token"]) {
+    assert.throws(() =>
+      decryptMercadoPagoToken(
+        encrypted,
+        GYM_ID,
+        kind
+      )
+    );
+  }
+});
+
+test("Mercado Pago tokens cannot be decrypted as PKCE", () => {
+  for (const kind of ["access_token", "refresh_token"]) {
+    const encrypted = encryptMercadoPagoToken(
+      PKCE_VERIFIER,
+      GYM_ID,
+      kind
+    );
+
+    assert.throws(() =>
+      decryptMercadoPagoPkceVerifier(
+        encrypted,
+        GYM_ID,
+        STATE_HASH
+      )
+    );
+  }
+});
+
+test("PKCE generates different ciphertexts for the same verifier", () => {
+  const first = encryptMercadoPagoPkceVerifier(
+    PKCE_VERIFIER,
+    GYM_ID,
+    STATE_HASH
+  );
+
+  const second = encryptMercadoPagoPkceVerifier(
+    PKCE_VERIFIER,
+    GYM_ID,
+    STATE_HASH
+  );
+
+  assert.notEqual(first, second);
+});
+
+test("PKCE rejects invalid OAuth state hashes", () => {
+  for (const stateHash of [
+    "",
+    "invalid-hash",
+    "a".repeat(63),
+    "a".repeat(65),
+    "z".repeat(64),
+  ]) {
+    assert.throws(() =>
+      encryptMercadoPagoPkceVerifier(
+        PKCE_VERIFIER,
+        GYM_ID,
+        stateHash
+      )
+    );
+  }
 });

@@ -1,4 +1,6 @@
+
 import { Router } from "express";
+
 import {
   connectMercadoPago,
   mercadoPagoCallback,
@@ -17,7 +19,7 @@ import {
 
 const router = Router();
 
-// Iniciar la vinculación OAuth del gimnasio.
+// Iniciar la vinculacion OAuth del gimnasio.
 router.post(
   "/connect",
   authenticate,
@@ -26,13 +28,16 @@ router.post(
   connectMercadoPago
 );
 
-// Callback externo de Mercado Pago.
-router.get(
+// Callback OAuth autenticado desde Next.js.
+router.post(
   "/callback",
+  authenticate,
+  checkTenantStatus,
+  requireRole("admin"),
   mercadoPagoCallback
 );
 
-// Generar checkout de membresías.
+// Generar checkout de membresias.
 router.post(
   "/create-preference",
   authenticate,
@@ -41,7 +46,7 @@ router.post(
   createPreference
 );
 
-// Recepción de notificaciones de pago.
+// Recepcion de notificaciones de pago.
 router.post(
   "/webhook",
   handleWebhook

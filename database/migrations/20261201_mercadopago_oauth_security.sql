@@ -19,6 +19,8 @@ WHERE mp_user_id IS NOT NULL;
 CREATE TABLE IF NOT EXISTS public.mercadopago_oauth_states (
     state_hash VARCHAR(64) PRIMARY KEY,
 
+    browser_binding_hash VARCHAR(64) NOT NULL,
+
     gym_id INTEGER NOT NULL
         REFERENCES public.gyms(id) ON DELETE CASCADE,
 

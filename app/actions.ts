@@ -1,8 +1,15 @@
 "use server";
 
+import {
+  getMercadoPagoOAuthConfig,
+  isValidMercadoPagoAuthorizationUrl,
+  MP_OAUTH_COOKIE_NAME,
+  MP_OAUTH_COOKIE_MAX_AGE,
+} from "@/lib/mercadopago-oauth-config";
+
 import { sql } from "@/lib/db";
 import { revalidateTag, revalidatePath } from "next/cache";
-import { cookies } from "next/headers";
+import { cookies, headers } from "next/headers";
 import bcrypt from "bcryptjs";
 import { auditSecurity } from "@/lib/security-audit";
 import { verifySecondFactor } from "@/lib/superadmin-totp-store";
@@ -366,7 +373,7 @@ await releaseLoginAttempt(
 
 
 export async function logoutUser() {
-  const cookieStore = await cookies(); 
+  const cookieStore = await cookies();
   cookieStore.delete("session");
   return { success: true };
 }
@@ -477,7 +484,7 @@ export async function getMembers(query: string = ""): Promise<Member[]> {
     const searchTerm = `%${query.trim()}%`;
 
     const members = await sql`
-      SELECT 
+      SELECT
         m.*,
         mp.name AS plan_name,
         s.status AS subscription_status,
@@ -499,9 +506,9 @@ export async function getMembers(query: string = ""): Promise<Member[]> {
         ON s.plan_id = mp.id AND mp.gym_id = m.gym_id
       WHERE m.gym_id = ${session.gymId}
         AND (
-          ${query === ''} OR 
-          m.first_name ILIKE ${searchTerm} OR 
-          m.last_name ILIKE ${searchTerm} OR 
+          ${query === ''} OR
+          m.first_name ILIKE ${searchTerm} OR
+          m.last_name ILIKE ${searchTerm} OR
           m.email ILIKE ${searchTerm}
         )
       ORDER BY m.created_at DESC
@@ -520,7 +527,7 @@ export async function getMemberById(id: number): Promise<Member | null> {
     await requireModuleAccess(session, "members");
 
     const members = await sql`
-      SELECT 
+      SELECT
         m.*,
         mp.name AS plan_name,
         s.status AS subscription_status,
@@ -624,10 +631,10 @@ export async function updateMember(id: number, formData: FormData) {
 
     // 2. Actualizar únicamente dentro del gimnasio autenticado
     const [updatedMember] = await sql`
-      UPDATE members 
-      SET first_name = ${firstName}, 
-          last_name = ${lastName}, 
-          email = ${email}, 
+      UPDATE members
+      SET first_name = ${firstName},
+          last_name = ${lastName},
+          email = ${email},
           phone = ${phone || null},
           status = ${status || "active"}
       WHERE id = ${id}
@@ -642,7 +649,7 @@ export async function updateMember(id: number, formData: FormData) {
     // 3. Sincronizar email en 'users' si el socio ya tiene credenciales creadas
     if (updatedMember?.user_id) {
       await sql`
-        UPDATE users 
+        UPDATE users
         SET email = ${email}, updated_at = NOW()
         WHERE id = ${updatedMember.user_id}
           AND gym_id = ${session.gymId}
@@ -703,7 +710,7 @@ export async function getMembershipPlans() {
     const session = await requireTenantSession();
 
     const plans = await sql`
-      SELECT * FROM membership_plans 
+      SELECT * FROM membership_plans
       WHERE is_active = true
         AND gym_id = ${session.gymId}
       ORDER BY price ASC
@@ -873,8 +880,8 @@ export async function assignMemberToTrainer(email: string, _sessionUserId: numbe
 
     // 2. Buscamos el usuario por email Y validamos que sea de su mismo gym
     const userResult = await sql`
-      SELECT id FROM users 
-      WHERE LOWER(email) = ${cleanEmail} 
+      SELECT id FROM users
+      WHERE LOWER(email) = ${cleanEmail}
         AND gym_id = ${trainerGymId} AND role = 'member'
       LIMIT 1
     `;
@@ -900,7 +907,7 @@ export async function assignMemberToTrainer(email: string, _sessionUserId: numbe
       // Si ya existe en 'members', actualizamos el trainer_id
       await sql`
         UPDATE members
-        SET 
+        SET
           trainer_id = ${trainerId},
           routine_id = NULL
         WHERE user_id = ${userId} AND gym_id = ${session.gymId}
@@ -1099,7 +1106,7 @@ export async function saveOrUpdateRoutine(
     if (routineId) {
       // MODO EDICIÓN
       const updateResult = await sql`
-        UPDATE routines 
+        UPDATE routines
         SET title = ${title}, notes = ${notes}
         WHERE id = ${Number(routineId)} AND trainer_id = ${realTrainerId}
         RETURNING id;
@@ -1145,8 +1152,8 @@ export async function getTrainerRoutines(_userId: number) {
 
     // Traemos las rutinas asignadas a ese trainer_id que no estén archivadas
     const routines = await sql`
-      SELECT id, title, notes 
-      FROM routines 
+      SELECT id, title, notes
+      FROM routines
       WHERE trainer_id = ${realTrainerId}
         AND (is_archived IS FALSE OR is_archived IS NULL)
       ORDER BY id DESC
@@ -1177,7 +1184,7 @@ export async function getTrainerMembers(_userId: number) {
     const trainerId = trainerRes[0].id;
 
     const res = await sql`
-      SELECT 
+      SELECT
         m.id,
         m.first_name,
         m.last_name,
@@ -1186,10 +1193,10 @@ export async function getTrainerMembers(_userId: number) {
         m.routine_id,
         r.title AS routine_name,
         (
-          SELECT wl.completed_at 
-          FROM workout_logs wl 
-          WHERE wl.member_id = m.id 
-          ORDER BY wl.completed_at DESC 
+          SELECT wl.completed_at
+          FROM workout_logs wl
+          WHERE wl.member_id = m.id
+          ORDER BY wl.completed_at DESC
           LIMIT 1
         ) AS last_workout_at,
         COALESCE(
@@ -1575,7 +1582,7 @@ export async function getMemberRoutinesWithStatus(_userId: number) {
 
 function formatWorkoutTime(dateStringOrObject: string | Date): string {
   if (!dateStringOrObject) return "";
-  
+
   const date = new Date(dateStringOrObject);
 
   // Formateamos usando la zona horaria de Argentina en 24hs
@@ -2156,7 +2163,7 @@ export async function getTrainerMembersAndRoutines(_userId: number) {
 
     // 2. Traer SOLO los miembros asociados a este entrenador
     const membersRes = await sql`
-      SELECT 
+      SELECT
         m.id,
         m.full_name,
         m.gender,
@@ -2186,8 +2193,8 @@ export async function getTrainerMembersAndRoutines(_userId: number) {
 
     // 3. Traer SOLO las rutinas no archivadas de este entrenador
     const routinesRes = await sql`
-      SELECT id, name, description 
-      FROM routines 
+      SELECT id, name, description
+      FROM routines
       WHERE trainer_id = ${trainerId}
         AND (is_archived IS FALSE OR is_archived IS NULL)
       ORDER BY created_at DESC
@@ -2302,6 +2309,8 @@ function apiUrl(path: string) {
 }
 
 async function getApiAuthHeaders() {
+
+
   const cookieStore = await cookies();
   const token = cookieStore.get("session")?.value;
 
@@ -2313,6 +2322,114 @@ async function getApiAuthHeaders() {
     "Content-Type": "application/json",
     Authorization: `Bearer ${token}`,
   };
+}
+
+
+
+export async function connectMercadoPagoAction(): Promise<{
+  success: boolean;
+  authorizationUrl?: string;
+  error?: string;
+}> {
+  try {
+    const session = await requireGymAdminSession();
+
+    await requireModuleAccess(session, "payments");
+
+    const config = getMercadoPagoOAuthConfig();
+
+// Validar el origen desde el que se inicia OAuth.
+const requestHeaders = await headers();
+const requestOrigin = requestHeaders.get("origin");
+
+if (requestOrigin !== config.frontendOrigin) {
+  return {
+    success: false,
+    error: "La vinculación debe iniciarse desde el dominio autorizado de Kivra.",
+  };
+}
+
+    // Generar un secreto aleatorio de 256 bits.
+    const randomBytes = crypto.getRandomValues(
+      new Uint8Array(32)
+    );
+
+    const browserBinding = btoa(
+      String.fromCharCode(...randomBytes)
+    )
+      .replace(/\+/g, "-")
+      .replace(/\//g, "_")
+      .replace(/=+$/g, "");
+
+    // Solicitar autorización al backend OAuth.
+    const response = await fetch(config.connectUrl, {
+      method: "POST",
+      headers: await getApiAuthHeaders(),
+      body: JSON.stringify({
+        browserBinding,
+      }),
+      cache: "no-store",
+      redirect: "error",
+      signal: AbortSignal.timeout(15000),
+    });
+
+    if (!response.ok) {
+      return {
+        success: false,
+        error: "No se pudo iniciar la vinculación con Mercado Pago.",
+      };
+    }
+
+    const result = await response.json();
+
+    if (
+      result?.success !== true ||
+      typeof result.authorizationUrl !== "string"
+    ) {
+      return {
+        success: false,
+        error: "Respuesta de autorización inválida.",
+      };
+    }
+
+    // Validar destino, callback y parámetros PKCE.
+    if (
+      !isValidMercadoPagoAuthorizationUrl(
+        result.authorizationUrl,
+        config.redirectUri
+      )
+    ) {
+      return {
+        success: false,
+        error: "Destino de autorización inválido.",
+      };
+    }
+
+    // Guardar el secreto en una cookie segura.
+    const cookieStore = await cookies();
+
+    cookieStore.set(
+      MP_OAUTH_COOKIE_NAME,
+      browserBinding,
+      {
+        httpOnly: true,
+        secure: true,
+        sameSite: "lax",
+        path: "/",
+        maxAge: MP_OAUTH_COOKIE_MAX_AGE,
+      }
+    );
+
+    return {
+      success: true,
+      authorizationUrl: result.authorizationUrl,
+    };
+  } catch {
+    return {
+      success: false,
+      error: "No se pudo iniciar la vinculación con Mercado Pago.",
+    };
+  }
 }
 
 // app/actions.ts
@@ -2329,9 +2446,9 @@ export async function getGymStatusAction(gymId: number | string) {
     if (!res.ok) return null;
 
     const result = await res.json();
-    
+
     // Si tu API devuelve { data: { status: "suspended" } }, retornamos directamente 'data'
-    return result.data || result; 
+    return result.data || result;
   } catch (error) {
     console.error("Error al obtener estado del gimnasio:", error);
     return null;
@@ -2463,7 +2580,7 @@ export async function processCheckInAction(identifier: string) {
   }
 }
 
-//Gestionar planes 
+//Gestionar planes
 export async function getPlansAction() {
   try {
     const session = await requireTenantSession();
@@ -2488,7 +2605,7 @@ export async function getPlansAction() {
 //Creacion de planes
 export async function createPlanAction(formData: FormData) {
   const session = await getSession();
-  const gymId = session?.gymId; 
+  const gymId = session?.gymId;
 
   const name = formData.get("name") as string;
   const price = formData.get("price");
@@ -2538,6 +2655,7 @@ export async function updatePlanAction(id: number, formData: FormData) {
     const res = await fetch(apiUrl(`/memberships/plans/${id}`), {
       method: "PUT",
       headers: await getApiAuthHeaders(),
+
       body: JSON.stringify({ name, price, durationMonths, description, isActive, includesClasses, weeklyClassLimit }),
     });
     return await res.json();
@@ -2574,8 +2692,8 @@ export async function updateMemberStatusAction(memberId: number, status: string)
     await requireModuleAccess(session, "members");
 
     const result = await sql`
-      UPDATE members 
-      SET status = ${status}, updated_at = NOW() 
+      UPDATE members
+      SET status = ${status}, updated_at = NOW()
       WHERE id = ${memberId}
         AND gym_id = ${session.gymId}
       RETURNING id
@@ -2644,7 +2762,7 @@ export async function updateMemberAction(
 
     const updated = await sql`
       UPDATE members
-      SET 
+      SET
         first_name = ${data.first_name},
         last_name = ${data.last_name},
         email = ${data.email},
@@ -2713,8 +2831,8 @@ export async function registerMemberAction(formData: FormData) {
 
     // 3. BUSCAR si el admin ya le creó un legajo previo en 'members' sin user_id
 const existingMember = await sql`
-  SELECT id FROM members 
-  WHERE LOWER(TRIM(email)) = ${email} 
+  SELECT id FROM members
+  WHERE LOWER(TRIM(email)) = ${email}
     AND gym_id = ${gymId}
   ORDER BY created_at ASC
   LIMIT 1
@@ -2723,8 +2841,8 @@ const existingMember = await sql`
 if (existingMember.length > 0) {
   // ---- CASO A: VINCULAR FICHA EXISTENTE
   await sql`
-    UPDATE members 
-    SET 
+    UPDATE members
+    SET
       user_id = ${newUser.id},
       phone = COALESCE(NULLIF(${phone}, ''), phone),
       updated_at = NOW()
@@ -3108,7 +3226,7 @@ export async function getPaymentsHistory() {
     await requireModuleAccess(session, "payments");
 
     const payments = await sql`
-      SELECT 
+      SELECT
         p.id,
         p.amount,
         p.payment_method,
