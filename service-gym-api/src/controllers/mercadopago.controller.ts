@@ -21,10 +21,18 @@ import {
   MercadoPagoTokenError,
 } from "../services/mercadopago-tokens";
 
-function useTestCredentialsForTenant(tenantId: string): boolean {
+function useTestCredentialsForTenant(
+  tenantId: string
+): boolean {
+  const testTenantId = String(
+    process.env.MP_TEST_TENANT_ID || ""
+  ).trim();
+
   return (
+    process.env.MP_OAUTH_TEST_MODE === "true" &&
     process.env.MP_USE_TEST_CREDENTIALS === "true" &&
-    String(process.env.MP_TEST_TENANT_ID || "").trim() === String(tenantId)
+    /^\d+$/.test(testTenantId) &&
+    testTenantId === String(tenantId)
   );
 }
 
@@ -39,22 +47,30 @@ function getTestSellerUserId(): string | null {
 }
 
 function getWebhookSecrets(): string[] {
-  const candidates = [
-    process.env.MP_WEBHOOK_SECRET_TEST,
-    process.env.MP_WEBHOOK_SECRET_PROD,
-  ]
-    .map((value) => String(value || "").trim())
-    .filter(Boolean);
+  const oauthTestMode = process.env.MP_OAUTH_TEST_MODE;
 
-  const uniqueSecrets = Array.from(new Set(candidates));
-
-  if (uniqueSecrets.length === 0) {
+  if (oauthTestMode !== "true" && oauthTestMode !== "false") {
     throw new Error(
-      "Debe configurarse MP_WEBHOOK_SECRET_TEST o MP_WEBHOOK_SECRET_PROD."
+      "El ambiente OAuth de Mercado Pago no esta configurado."
     );
   }
 
-  return uniqueSecrets;
+  const secretName =
+    oauthTestMode === "true"
+      ? "MP_WEBHOOK_SECRET_TEST"
+      : "MP_WEBHOOK_SECRET_PROD";
+
+  const secret = String(
+    process.env[secretName] || ""
+  ).trim();
+
+  if (!secret) {
+    throw new Error(
+      `Debe configurarse ${secretName}.`
+    );
+  }
+
+  return [secret];
 }
 
 function verifyWebhookSignature(req: Request): {
@@ -866,12 +882,10 @@ export const handleWebhook = async (req: Request, res: Response) => {
     ).trim();
 
     const testSellerUserId = getTestSellerUserId();
-
     const useTestWebhookCredentials =
-      process.env.MP_USE_TEST_CREDENTIALS === "true" &&
-      !!testTenantId &&
-      !!testSellerUserId &&
-      notificationUserId === testSellerUserId;
+  useTestCredentialsForTenant(testTenantId) &&
+  !!testSellerUserId &&
+  notificationUserId === testSellerUserId;
 
 
 let config: {
