@@ -357,7 +357,25 @@ export const mercadoPagoCallback = async (
     }
 
     const data = await response.json().catch(() => null);
-
+    console.info("[MP OAUTH RESPONSE METADATA]", {
+  responseFields: data ? Object.keys(data) : [],
+  tokenPrefix:
+    typeof data?.access_token === "string"
+      ? data.access_token.startsWith("TEST-")
+        ? "TEST"
+        : data.access_token.startsWith("APP_USR-")
+          ? "APP_USR"
+          : "UNKNOWN"
+      : "MISSING",
+  tokenType:
+    data?.token_type === "bearer"
+      ? "bearer"
+      : "other_or_missing",
+  hasLiveMode:
+    data !== null &&
+    Object.prototype.hasOwnProperty.call(data, "live_mode"),
+  requestedTestToken: useOAuthTestToken,
+});
     if (
       !data ||
       typeof data.access_token !== "string" ||
