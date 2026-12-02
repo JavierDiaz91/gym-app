@@ -1,5 +1,6 @@
 
-import { Award, ShieldCheck, RefreshCw, ExternalLink } from "lucide-react"
+import Image from "next/image"
+import { ShieldCheck, RefreshCw, ExternalLink } from "lucide-react"
 
 export function PaymentTrust() {
   const certificate = "/certificates/mercadopago-checkout-pro.pdf"
@@ -62,10 +63,14 @@ export function PaymentTrust() {
           </div>
 
           <div className="flex flex-col gap-4 rounded-2xl border border-cyan-400/20 bg-[#0c1e2d] p-6 sm:col-span-2 sm:flex-row sm:items-center">
-            <Award
-              aria-hidden="true"
-              className="h-10 w-10 shrink-0 text-cyan-300"
-            />
+           <Image
+  src="/certificates/mercadopago-checkout-pro-badge.svg"
+  alt="Insignia oficial Mercado Pago Checkout Pro"
+  width={276}
+  height={200}
+  unoptimized
+  className="h-auto w-24 shrink-0 sm:w-28"
+/>
 
             <div>
               <h3 className="text-lg font-semibold">
@@ -77,7 +82,7 @@ export function PaymentTrust() {
               </p>
 
               <p className="mt-1 text-sm text-slate-400">
-                Javier Diaz · 30 de noviembre de 2026
+                Tecnología y confianza para los cobros de tu gimnasio.
               </p>
             </div>
 
