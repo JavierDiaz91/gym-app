@@ -374,6 +374,16 @@ export const mercadoPagoCallback = async (
 
     // Impedir el almacenamiento de tokens de otro ambiente.
 if (data.live_mode !== !useOAuthTestToken) {
+  console.warn("[MP OAUTH MODE MISMATCH]", {
+    expectedLiveMode: !useOAuthTestToken,
+    receivedLiveMode:
+      typeof data.live_mode === "boolean"
+        ? data.live_mode
+        : "invalid_or_missing",
+    receivedType: typeof data.live_mode,
+    requestedTestToken: useOAuthTestToken,
+  });
+
   return fail(502, "oauth_token_mode_mismatch");
 }
     const encryptedAccessToken =
