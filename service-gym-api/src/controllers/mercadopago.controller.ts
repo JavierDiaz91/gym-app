@@ -751,7 +751,7 @@ if (useTestCredentials) {
     const successUrl = `${publicUrl}/api/payments/return?status=success&target=${returnTarget}`;
     const failureUrl = `${publicUrl}/api/payments/return?status=failure&target=${returnTarget}`;
     const pendingUrl = `${publicUrl}/api/payments/return?status=pending&target=${returnTarget}`;
-    const webhookUrl = `${publicUrl}/api/payments/webhook`;
+    const webhookUrl = `${publicUrl}/api/payments/webhook?source_news=webhooks`;
 
     const mpResponse = await fetch(
   "https://api.mercadopago.com/checkout/preferences",
