@@ -326,27 +326,26 @@ export const mercadoPagoCallback = async (
 
     const gymId = stateData.gymId;
     const response = await fetch(
-      "https://api.mercadopago.com/oauth/token",
-      {
-        method: "POST",
-        headers: {
-          "Content-Type":
-            "application/x-www-form-urlencoded",
-          Accept: "application/json",
-        },
-       body: new URLSearchParams({
-  client_secret: clientSecret,
-  client_id: clientId,
-  grant_type: "authorization_code",
-  code,
-  redirect_uri: redirectUri,
-  code_verifier: stateData.codeVerifier,
-  test_token: useOAuthTestToken ? "true" : "false",
-}),
-        redirect: "error",
-        signal: AbortSignal.timeout(15000),
-      }
-    );
+  "https://api.mercadopago.com/oauth/token",
+  {
+    method: "POST",
+    headers: {
+      "Content-Type": "application/json",
+      Accept: "application/json",
+    },
+    body: JSON.stringify({
+      client_secret: clientSecret,
+      client_id: clientId,
+      grant_type: "authorization_code",
+      code,
+      redirect_uri: redirectUri,
+      code_verifier: stateData.codeVerifier,
+      test_token: useOAuthTestToken,
+    }),
+    redirect: "error",
+    signal: AbortSignal.timeout(15000),
+  }
+);
 
     if (!response.ok) {
       console.error(

@@ -402,18 +402,25 @@ function mockProviderResponse(data, status = 200) {
     assert.equal(options.redirect, "error");
 
     assert.equal(
-      options.body.get("grant_type"),
+      options.headers["Content-Type"],
+      "application/json"
+    );
+
+    const body = JSON.parse(options.body);
+
+    assert.equal(
+      body.grant_type,
       "authorization_code"
     );
 
     assert.equal(
-      options.body.get("code_verifier"),
+      body.code_verifier,
       "D".repeat(43)
     );
 
     assert.equal(
-      options.body.get("test_token"),
-      process.env.MP_OAUTH_TEST_MODE
+      body.test_token,
+      process.env.MP_OAUTH_TEST_MODE === "true"
     );
 
     return new Response(JSON.stringify(data), {
