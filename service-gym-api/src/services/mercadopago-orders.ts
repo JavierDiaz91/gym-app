@@ -226,7 +226,7 @@ export async function createMercadoPagoOrder(
       AND p.access_mode = 'monthly'
       AND s.payment_status = 'pending'
       AND s.status IN ('active', 'scheduled')
-      AND s.end_date > CURRENT_DATE
+      AND s.end_date > public.kivra_today()
       AND c.live_mode = true
     LIMIT 1
   `;

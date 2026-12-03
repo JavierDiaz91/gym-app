@@ -715,7 +715,7 @@ export const createPreference = async (req: AuthenticatedRequest, res: Response)
           AND p.gym_id = ${Number(member.gym_id)}
           AND s.payment_status = 'pending'
           AND s.status IN ('active', 'scheduled')
-          AND s.end_date > CURRENT_DATE
+          AND s.end_date > public.kivra_today()
         ORDER BY s.start_date ASC
         LIMIT 1
       `;
