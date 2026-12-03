@@ -2999,33 +2999,52 @@ export async function registerAttendanceAction(
 }
 
 //Registrar pagos e historial de pagos
+
+// Registrar pagos e historial de pagos
 export async function createPayment(formData: FormData) {
   const memberId = Number(formData.get("memberId"));
   const planId = Number(formData.get("planId"));
-  const paymentMethod = String(formData.get("paymentMethod") || "").trim();
-  const transactionId = String(formData.get("transactionId") || "").trim() || null;
-  const notes = String(formData.get("notes") || "").trim() || null;
+  const paymentMethod = String(
+    formData.get("paymentMethod") || ""
+  ).trim();
+
+  const transactionId = String(
+    formData.get("transactionId") || ""
+  ).trim() || null;
+
+  const notes = String(
+    formData.get("notes") || ""
+  ).trim() || null;
 
   try {
     const session = await requireTenantSession();
+
     await requireModuleAccess(session, "payments");
 
+    // Validar permisos del administrador.
     if (session.role !== "admin") {
-      return { success: false, error: "No tenés permisos para registrar pagos." };
+      return {
+        success: false,
+        error: "No tenés permisos para registrar pagos.",
+      };
     }
 
+    // Validar identificadores y métodos de pago manuales.
     if (
-      !Number.isFinite(memberId) ||
-      memberId <= 0 ||
-      !Number.isFinite(planId) ||
-      planId <= 0 ||
-      !paymentMethod
-    ) {
-      return { success: false, error: "Datos de pago inválidos." };
-    }
+  !Number.isSafeInteger(memberId) ||
+  memberId <= 0 ||
+  !Number.isSafeInteger(planId) ||
+  planId <= 0 ||
+  !["efectivo", "transferencia"].includes(paymentMethod)
+) {
+  return {
+    success: false,
+    error: "Datos de pago o método de pago inválidos.",
+  };
+}
 
-    // Enforce tenant ownership and plan type server-side, independently of the UI.
-    // The monthly payment procedure must never process flexible passes or packs.
+    // Validar que el plan sea mensual, esté activo
+    // y pertenezca al gimnasio.
     const [monthlyPlan] = await sql`
       SELECT id
       FROM public.membership_plans
@@ -3035,16 +3054,24 @@ export async function createPayment(formData: FormData) {
         AND access_mode = 'monthly'
       LIMIT 1
     `;
+
     if (!monthlyPlan) {
-      return { success: false, error: "El plan no es mensual, no está activo o no pertenece al gimnasio." };
+      return {
+        success: false,
+        error:
+          "El plan no es mensual, no está activo o no pertenece al gimnasio.",
+      };
     }
 
-    // A single PostgreSQL function records the payment and subscription atomically.
-    // It settles an existing pending period or creates a new renewal.
+    // Registrar el pago de forma atómica en PostgreSQL.
     await sql`
       SELECT public.record_gym_membership_payment(
-        ${session.gymId}, ${memberId}, ${planId},
-        ${paymentMethod}, ${transactionId}, ${notes}
+        ${session.gymId},
+        ${memberId},
+        ${planId},
+        ${paymentMethod},
+        ${transactionId},
+        ${notes}
       ) AS payment_id
     `;
 
@@ -3053,8 +3080,13 @@ export async function createPayment(formData: FormData) {
     revalidatePath("/admin/reportes");
 
     return { success: true };
+
   } catch (error) {
-    console.error("Error exacto al registrar cobro:", error);
+    console.error(
+      "Error exacto al registrar cobro:",
+      error
+    );
+
     return {
       success: false,
       error:
@@ -3064,7 +3096,6 @@ export async function createPayment(formData: FormData) {
     };
   }
 }
-
 
 // Flexible in-person payments use the authenticated API; monthly payments remain separate.
 export async function createFlexibleInPersonPayment(formData: FormData) {
