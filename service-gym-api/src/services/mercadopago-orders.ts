@@ -115,6 +115,25 @@ export async function getMercadoPagoOrder(
       "La respuesta de Mercado Pago es inconsistente."
     );
   }
+  console.info("[MP ORDER REMOTE STATE]", {
+  mpOrderId,
+  status: data.status ?? null,
+  statusDetail: data.status_detail ?? null,
+  totalAmount: data.total_amount ?? null,
+  totalPaidAmount: data.total_paid_amount ?? null,
+  hasTotalPaidAmount: Object.prototype.hasOwnProperty.call(
+    data,
+    "total_paid_amount"
+  ),
+  payments: Array.isArray(data.transactions?.payments)
+    ? data.transactions.payments.map((payment: any) => ({
+        status: payment.status ?? null,
+        statusDetail: payment.status_detail ?? null,
+        amount: payment.amount ?? null,
+        paidAmount: payment.paid_amount ?? null,
+      }))
+    : null,
+});
 
   return data;
 }
