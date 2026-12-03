@@ -25,6 +25,10 @@ import {
   resolveMercadoPagoTokenMode,
 } from "../services/mercadopago-token-mode";
 
+import {
+  verifyMercadoPagoTestSeller,
+} from "../services/mercadopago-account-mode";
+
 function useTestCredentialsForTenant(
   tenantId: string
 ): boolean {
@@ -314,7 +318,25 @@ export const mercadoPagoCallback = async (
       return fail(503, "oauth_mode_not_configured");
     }
 
-    const useOAuthTestToken = oauthTestMode === "true";
+    const requestTestToken =
+  process.env.MP_OAUTH_REQUEST_TEST_TOKEN;
+
+if (
+  requestTestToken !== undefined &&
+  requestTestToken !== "true" &&
+  requestTestToken !== "false"
+) {
+  return fail(503, "oauth_token_mode_not_configured");
+}
+
+const useOAuthTestToken =
+  requestTestToken === undefined
+    ? oauthTestMode === "true"
+    : requestTestToken === "true";
+
+if (oauthTestMode === "false" && useOAuthTestToken) {
+  return fail(503, "oauth_token_mode_not_allowed");
+}
 
     // Consumir el estado solamente cuando la
     // configuracion OAuth es valida.
@@ -393,18 +415,46 @@ export const mercadoPagoCallback = async (
       return fail(502, "invalid_token_response");
     }
 
-    // Impedir el almacenamiento de tokens de otro ambiente.
-const resolvedLiveMode = resolveMercadoPagoTokenMode(
-  data.access_token,
-  data.live_mode
-);
+        let verifiedTestSeller = false;
 
-if (
-  resolvedLiveMode === null ||
-  resolvedLiveMode !== !useOAuthTestToken
-) {
-  return fail(502, "oauth_token_mode_mismatch");
-}
+    // Verificar la identidad del vendedor en DEV.
+    if (oauthTestMode === "true") {
+      try {
+        await verifyMercadoPagoTestSeller(
+          data.access_token,
+          String(data.user_id)
+        );
+
+        verifiedTestSeller = true;
+      } catch {
+        console.warn(
+          "[MP OAUTH CALLBACK] Test seller verification failed."
+        );
+
+        return fail(
+          403,
+          "oauth_test_seller_not_authorized"
+        );
+      }
+    }
+
+    // Validar el modo de la credencial OAuth.
+    const resolvedLiveMode =
+      resolveMercadoPagoTokenMode(
+        data.access_token,
+        data.live_mode,
+        verifiedTestSeller
+      );
+
+    if (
+      resolvedLiveMode === null ||
+      resolvedLiveMode !== !useOAuthTestToken
+    ) {
+      return fail(
+        502,
+        "oauth_token_mode_mismatch"
+      );
+    }
     const encryptedAccessToken =
       encryptMercadoPagoToken(
         data.access_token,

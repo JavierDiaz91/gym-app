@@ -1,14 +1,17 @@
 /**
- * Determina el ambiente de una credencial devuelta
- * por la API OAuth de Mercado Pago.
+ * Determina el modo de una credencial OAuth.
  *
- * true  = produccion
- * false = sandbox
- * null  = ambiente no verificable o inconsistente
+ * true  = modo live
+ * false = modo sandbox
+ * null  = modo no verificable o inconsistente
+ *
+ * El modo del token no determina por si solo
+ * si el titular es una cuenta real o de prueba.
  */
 export function resolveMercadoPagoTokenMode(
   accessToken: unknown,
-  liveMode: unknown
+  liveMode: unknown,
+  verifiedTestSeller = false
 ): boolean | null {
   if (
     typeof accessToken !== "string" ||
@@ -25,7 +28,6 @@ export function resolveMercadoPagoTokenMode(
     accessToken.startsWith("APP_USR-") &&
     accessToken.length > 8;
 
-  // Rechazar valores explicitos invalidos.
   if (
     liveMode !== undefined &&
     typeof liveMode !== "boolean"
@@ -33,7 +35,6 @@ export function resolveMercadoPagoTokenMode(
     return null;
   }
 
-  // Token exclusivo del ambiente sandbox.
   if (isTestToken) {
     if (liveMode === true) {
       return null;
@@ -42,14 +43,22 @@ export function resolveMercadoPagoTokenMode(
     return false;
   }
 
-  // APP_USR requiere confirmacion explicita
-  // del ambiente mediante live_mode.
   if (isAppUserToken) {
     if (typeof liveMode === "boolean") {
       return liveMode;
     }
+
+    // Excepcion exclusiva para DEV y vendedores
+    // de prueba previamente verificados mediante API.
+    if (
+      liveMode === undefined &&
+      verifiedTestSeller === true &&
+      process.env.MP_OAUTH_TEST_MODE === "true" &&
+      process.env.MP_OAUTH_REQUEST_TEST_TOKEN === "false"
+    ) {
+      return true;
+    }
   }
 
-  // No asumir el ambiente de credenciales desconocidas.
   return null;
 }
