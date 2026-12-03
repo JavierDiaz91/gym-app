@@ -1,5 +1,7 @@
 "use client";
 
+import { formatCalendarDate } from "@/lib/datetime";
+
 import { useState, useRef } from "react";
 import { processCheckInAction } from "@/app/actions";
 import { CheckCircle2, XCircle, UserCheck, Search, Loader2 } from "lucide-react";
@@ -79,7 +81,7 @@ export function CheckInWidget() {
                 {result.member.endDate && (
                   <p>
                     <strong>Vencimiento:</strong>{" "}
-                    {new Date(result.member.endDate).toLocaleDateString("es")}
+                    {formatCalendarDate(result.member.endDate)}
                   </p>
                 )}
               </div>
