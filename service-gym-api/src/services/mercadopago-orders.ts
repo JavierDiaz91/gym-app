@@ -115,25 +115,23 @@ export async function getMercadoPagoOrder(
       "La respuesta de Mercado Pago es inconsistente."
     );
   }
+
   console.info("[MP ORDER REMOTE STATE]", {
-  mpOrderId,
-  status: data.status ?? null,
-  statusDetail: data.status_detail ?? null,
-  totalAmount: data.total_amount ?? null,
-  totalPaidAmount: data.total_paid_amount ?? null,
-  hasTotalPaidAmount: Object.prototype.hasOwnProperty.call(
-    data,
-    "total_paid_amount"
-  ),
-  payments: Array.isArray(data.transactions?.payments)
-    ? data.transactions.payments.map((payment: any) => ({
-        status: payment.status ?? null,
-        statusDetail: payment.status_detail ?? null,
-        amount: payment.amount ?? null,
-        paidAmount: payment.paid_amount ?? null,
-      }))
-    : null,
-});
+    mpOrderId,
+    status: data.status ?? null,
+    statusDetail: data.status_detail ?? null,
+    totalAmount: data.total_amount ?? null,
+    totalPaidAmount: data.total_paid_amount ?? null,
+    hasTotalPaidAmount: Object.prototype.hasOwnProperty.call(data, "total_paid_amount"),
+    payments: Array.isArray(data.transactions?.payments)
+      ? data.transactions.payments.map((payment: any) => ({
+          status: payment.status ?? null,
+          statusDetail: payment.status_detail ?? null,
+          amount: payment.amount ?? null,
+          paidAmount: payment.paid_amount ?? null,
+        }))
+      : null,
+  });
 
   return data;
 }
@@ -141,6 +139,24 @@ export async function getMercadoPagoOrder(
 // ======================================================
 // Crear o reutilizar una orden de Mercado Pago
 // ======================================================
+
+// Solo habilitar el checkout de una orden creada sin pagos asociados.
+function isOrderAvailableForCheckout(order: any): boolean {
+  if (order.status !== "created") return false;
+
+  const hasPaidAmount = Object.prototype.hasOwnProperty.call(
+    order, "total_paid_amount"
+  );
+  if (hasPaidAmount && !["0", "0.0", "0.00"].includes(
+    String(order.total_paid_amount)
+  )) return false;
+
+  const transactions = order.transactions;
+  if (transactions == null) return true;
+  if (typeof transactions !== "object" || Array.isArray(transactions)) return false;
+  const payments = transactions.payments;
+  return payments == null || (Array.isArray(payments) && payments.length === 0);
+}
 
 export async function createMercadoPagoOrder(
   input: CreateOrderInput
@@ -399,12 +415,7 @@ export async function createMercadoPagoOrder(
       // Reutilizar únicamente órdenes creadas
       // que no tengan un importe abonado.
 
-      if (
-        remoteOrder.status !== "created" ||
-        !["0", "0.00"].includes(
-          String(remoteOrder.total_paid_amount ?? "")
-        )
-      ) {
+      if (!isOrderAvailableForCheckout(remoteOrder)) {
         throw new MercadoPagoOrderError(
           "ORDER_NOT_AVAILABLE",
           "La orden ya no está disponible para iniciar un pago."
@@ -502,7 +513,7 @@ export async function createMercadoPagoOrder(
       await processMercadoPagoOrder(mpOrderId);
       throw new MercadoPagoOrderError("ORDER_NOT_AVAILABLE", "La orden ya fue abonada.");
     }
-    if (remote.status !== "created" || !["0", "0.00"].includes(String(remote.total_paid_amount ?? ""))) {
+    if (!isOrderAvailableForCheckout(remote)) {
       throw new MercadoPagoOrderError("ORDER_NOT_AVAILABLE", "La orden no está disponible para iniciar un pago.");
     }
     return { id: mpOrderId, checkout_url: checkoutUrl, init_point: checkoutUrl,
