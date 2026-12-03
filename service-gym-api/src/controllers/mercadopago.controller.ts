@@ -1,3 +1,8 @@
+import {
+  createMercadoPagoOrder,
+  processMercadoPagoOrder,
+  MercadoPagoOrderError,
+} from "../services/mercadopago-orders";
 import { Request, Response } from "express";
 import {
   InvalidWebhookSignatureError,
@@ -28,6 +33,30 @@ import {
 import {
   verifyMercadoPagoTestSeller,
 } from "../services/mercadopago-account-mode";
+
+function getMercadoPagoCheckoutApi(): "preferences" | "orders" {
+  const mode = process.env.MP_CHECKOUT_API?.trim();
+
+  if (mode === undefined || mode === "preferences") {
+    return "preferences";
+  }
+
+  if (mode === "orders") {
+    if (process.env.MP_OAUTH_TEST_MODE !== "true") {
+      throw new MercadoPagoOrderError(
+        "MP_ORDERS_ENVIRONMENT_NOT_ALLOWED",
+        "Orders solo está habilitado en el ambiente de pruebas."
+      );
+    }
+
+    return "orders";
+  }
+
+  throw new MercadoPagoOrderError(
+    "MP_CHECKOUT_API_INVALID",
+    "La API de checkout configurada no es válida."
+  );
+}
 
 function useTestCredentialsForTenant(
   tenantId: string
@@ -88,9 +117,17 @@ function verifyWebhookSignature(req: Request): {
   const xSignature = String(req.header("x-signature") || "").trim();
   const xRequestId = String(req.header("x-request-id") || "").trim();
   const rawDataId = req.query["data.id"];
-  const queryDataId = Array.isArray(rawDataId)
-    ? String(rawDataId[rawDataId.length - 1] || "")
-    : String(rawDataId || "");
+
+if (
+  typeof rawDataId !== "string" ||
+  !/^(?:\d{1,30}|ORD[A-Z0-9]{1,97})$/.test(rawDataId)
+) {
+  return {
+    valid: false,
+    reason: "InvalidDataId",
+  };
+}
+const queryDataId = rawDataId.toLowerCase();
   if (!xSignature || !xRequestId) {
     return {
       valid: false,
@@ -783,8 +820,61 @@ if (useTestCredentials) {
     });
   }
 }
+    if (getMercadoPagoCheckoutApi() === "orders") {
+  if (useTestCredentials) {
+    return res.status(409).json({
+      code: "MP_ORDERS_REQUIRES_OAUTH",
+      error: "Orders requiere una cuenta vinculada mediante OAuth.",
+    });
+  }
 
+  try {
+    const order = await createMercadoPagoOrder({
+      gymId: tenantId,
+      memberId: Number(member.member_id),
+      planId: Number(plan.id),
+      subscriptionId: checkoutSubscriptionId,
+      accessToken: tenantAccessToken,
+    });
 
+    return res.status(200).json(order);
+
+  } catch (error) {
+    if (error instanceof MercadoPagoOrderError) {
+      console.warn("[MP ORDER CHECKOUT]", {
+        code: error.code,
+        gymId: tenantId,
+      });
+
+      const conflictCodes = [
+        "ORDER_CREATION_PENDING",
+        "ORDER_NOT_AVAILABLE",
+        "ORDER_REQUIRES_REVIEW",
+        "ORDER_CONTEXT_MISMATCH",
+        "INVALID_CHECKOUT_CONTEXT",
+      ];
+
+      return res.status(
+        conflictCodes.includes(error.code) ? 409 : 503
+      ).json({
+        code: error.code,
+        error: error.message,
+      });
+    }
+
+    console.error("[MP ORDER CHECKOUT]", {
+      errorName:
+        error instanceof Error
+          ? error.name
+          : "UnknownError",
+    });
+
+    return res.status(503).json({
+      code: "MP_ORDER_UNAVAILABLE",
+      error: "No se pudo generar el checkout de Mercado Pago.",
+    });
+  }
+}
     const frontendUrl = process.env.FRONTEND_URL?.replace(/\/$/, "");
     const publicUrl = process.env.PUBLIC_URL?.replace(/\/$/, "");
 
@@ -941,6 +1031,81 @@ export const handleWebhook = async (req: Request, res: Response) => {
 
     const { type, data, action, user_id: bodyUserId } = req.body || {};
 
+// ======================================================
+// Procesar notificaciones de Mercado Pago Orders
+// ======================================================
+
+if (
+  type === "order" ||
+  req.query.type === "order" ||
+  String(action || "").startsWith("order.")
+) {
+  const signedOrderId = req.query["data.id"];
+  const mpOrderId = data?.id;
+
+  // Verificar que el identificador del cuerpo coincida
+  // exactamente con el identificador firmado.
+
+  if (
+    typeof mpOrderId !== "string" ||
+    typeof signedOrderId !== "string" ||
+    !/^ORD[A-Z0-9]{1,97}$/.test(mpOrderId) ||
+    signedOrderId !== mpOrderId
+  ) {
+    console.warn("[MP ORDER WEBHOOK]", {
+      reason: "INVALID_ORDER_ID",
+    });
+
+    return res.status(400).json({
+      error: "Identificador de orden inválido.",
+    });
+  }
+
+  // Orders permanece restringido al ambiente DEV.
+
+  if (process.env.MP_OAUTH_TEST_MODE !== "true") {
+    console.warn("[MP ORDER WEBHOOK]", {
+      reason: "ENVIRONMENT_NOT_ALLOWED",
+    });
+
+    return res.status(503).send("ERROR");
+  }
+
+  try {
+    console.info("[MP ORDER WEBHOOK RECEIVED]", {
+      mpOrderId,
+      action: String(action || ""),
+    });
+
+    const result = await processMercadoPagoOrder(
+      mpOrderId
+    );
+
+    console.info("[MP ORDER WEBHOOK RESULT]", {
+      mpOrderId,
+      status: result.status,
+      paymentId: result.paymentId,
+    });
+
+    return res.status(200).send("OK");
+
+  } catch (error) {
+    console.error("[MP ORDER WEBHOOK ERROR]", {
+      mpOrderId,
+      code:
+        error instanceof MercadoPagoOrderError
+          ? error.code
+          : "ORDER_PROCESSING_FAILED",
+      errorName:
+        error instanceof Error
+          ? error.name
+          : "UnknownError",
+    });
+
+    // Permitir que Mercado Pago reintente la notificación.
+    return res.status(503).send("ERROR");
+  }
+}
     if (
       !((type === "payment" || String(action || "").startsWith("payment.")) &&
         data?.id)
