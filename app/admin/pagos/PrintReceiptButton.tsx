@@ -2,6 +2,13 @@
 
 import { Button } from "@/components/ui/button";
 import { Printer } from "lucide-react";
+import { formatArgentinaDateTime } from "@/lib/datetime";
+
+function escapeHtml(value: unknown): string {
+  return String(value ?? "").replace(/[&<>"']/g, (char) => ({
+    "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;",
+  } as Record<string, string>)[char]);
+}
 
 interface PaymentPrintProps {
   showLabel?: boolean;
@@ -22,13 +29,14 @@ export function PrintReceiptButton({ payment, showLabel = false }: PaymentPrintP
     const printWindow = window.open("", "_blank", "width=600,height=700");
     if (!printWindow) return;
 
-    const formattedDate = new Date(payment.payment_date).toLocaleString("es-AR");
+    const formattedDate = formatArgentinaDateTime(payment.payment_date, true);
     const amountFormatted = Number(payment.amount).toLocaleString("es-AR");
 
+    printWindow.opener = null;
     printWindow.document.write(`
       <html>
         <head>
-          <title>Recibo de Pago #${payment.id}</title>
+          <title>Recibo de Pago #${escapeHtml(payment.id)}</title>
           <style>
             body { font-family: sans-serif; padding: 24px; max-width: 400px; margin: auto; color: #111; }
             .header { text-align: center; border-bottom: 2px dashed #ccc; padding-bottom: 12px; }
@@ -47,15 +55,15 @@ export function PrintReceiptButton({ payment, showLabel = false }: PaymentPrintP
         <body>
           <div class="header">
             <h2>Comprobante de Pago</h2>
-            <p>Recibo N° #${String(payment.id).padStart(6, '0')}</p>
+            <p>Recibo N° #${escapeHtml(String(payment.id).padStart(6, '0'))}</p>
           </div>
           <div class="content">
             <div class="row"><span class="label">Fecha:</span> <span class="value">${formattedDate}</span></div>
-            <div class="row"><span class="label">Socio:</span> <span class="value">${payment.last_name}, ${payment.first_name}</span></div>
+            <div class="row"><span class="label">Socio:</span> <span class="value">${escapeHtml(payment.last_name)}, ${escapeHtml(payment.first_name)}</span></div>
             ${payment.dni && payment.dni !== "Sin DNI"
-              ? `<div class="row"><span class="label">DNI:</span> <span class="value">${payment.dni}</span></div>`
+              ? `<div class="row"><span class="label">DNI:</span> <span class="value">${escapeHtml(payment.dni)}</span></div>`
               : ""}
-            <div class="row"><span class="label">Concepto:</span> <span class="value">${payment.plan_name || "Membresía"}</span></div>
+            <div class="row"><span class="label">Concepto:</span> <span class="value">${escapeHtml(payment.plan_name || "Membresía")}</span></div>
             <div class="row"><span class="label">Método:</span> <span class="value" style="text-transform: capitalize;">${({ cash: "Efectivo", efectivo: "Efectivo", transfer: "Transferencia", transferencia: "Transferencia", card: "Tarjeta presencial", tarjeta: "Tarjeta presencial", mercadopago: "Mercado Pago" } as Record<string, string>)[payment.payment_method?.toLowerCase()] ?? "Otro"}</span></div>
             <div class="row total-row">
               <span>TOTAL:</span> <span>$${amountFormatted}</span>
