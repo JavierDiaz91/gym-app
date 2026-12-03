@@ -1,3 +1,4 @@
+import { formatArgentinaDateTime } from "@/lib/datetime";
 import { ConnectMercadoPagoButton } from "./ConnectMercadoPagoButton";
 import { getPaymentsHistory, getSession } from "@/app/actions";
 import { sql } from "@/lib/db";
@@ -155,13 +156,7 @@ export default async function PagosPage({ searchParams }: PagosPageProps) {
                 payments.map((payment: any) => (
                   <TableRow key={payment.id}>
                     <TableCell className="text-xs">
-                      {new Date(payment.payment_date).toLocaleDateString("es-AR", {
-                        day: "2-digit",
-                        month: "2-digit",
-                        year: "numeric",
-                        hour: "2-digit",
-                        minute: "2-digit",
-                      })}
+                      {formatArgentinaDateTime(payment.payment_date)}
                     </TableCell>
                     <TableCell className="font-medium">
                       {renderMember(payment)}
@@ -184,7 +179,7 @@ export default async function PagosPage({ searchParams }: PagosPageProps) {
                 </TableRow>
               )}
             </TableBody>
-          </Table></div><div className="grid gap-2 lg:hidden">{payments.length ? payments.map((payment: any) => <article key={payment.id} className="min-w-0 space-y-1.5 rounded-xl border p-3"><div className="flex flex-wrap justify-between gap-2">{renderMember(payment)}<strong>${Number(payment.amount).toLocaleString("es-AR")}</strong></div><p className="text-xs text-muted-foreground">{new Date(payment.payment_date).toLocaleString("es-AR", {day:"2-digit",month:"2-digit",year:"numeric",hour:"2-digit",minute:"2-digit"})}</p><p className="text-sm">{payment.plan_name || "N/A"}</p><div className="flex flex-wrap items-center justify-between gap-2">{getMethodBadge(payment.payment_method)}<PrintReceiptButton payment={payment} showLabel /></div></article>) : <p>No hay pagos registrados aún.</p>}</div>
+          </Table></div><div className="grid gap-2 lg:hidden">{payments.length ? payments.map((payment: any) => <article key={payment.id} className="min-w-0 space-y-1.5 rounded-xl border p-3"><div className="flex flex-wrap justify-between gap-2">{renderMember(payment)}<strong>${Number(payment.amount).toLocaleString("es-AR")}</strong></div><p className="text-xs text-muted-foreground">{formatArgentinaDateTime(payment.payment_date)}</p><p className="text-sm">{payment.plan_name || "N/A"}</p><div className="flex flex-wrap items-center justify-between gap-2">{getMethodBadge(payment.payment_method)}<PrintReceiptButton payment={payment} showLabel /></div></article>) : <p>No hay pagos registrados aún.</p>}</div>
         </CardContent>
       </Card>
     </div>

@@ -3263,12 +3263,12 @@ export async function getPaymentsHistory() {
         p.payment_method,
         p.transaction_id,
         p.status,
-        p.payment_date,
+        (p.payment_date AT TIME ZONE 'UTC') AS payment_date,
         p.notes,
         m.first_name,
         m.last_name,
-        COALESCE(m.dni, 'Sin DNI') as dni,
-        mp.name as plan_name
+        COALESCE(m.dni, 'Sin DNI') AS dni,
+        mp.name AS plan_name
       FROM payments p
       JOIN members m ON p.member_id = m.id
       LEFT JOIN subscriptions s ON p.subscription_id = s.id
@@ -3277,13 +3277,13 @@ export async function getPaymentsHistory() {
       ORDER BY p.payment_date DESC
       LIMIT 100
     `;
+
     return payments;
   } catch (error) {
     console.error("Error al obtener pagos:", error);
     return [];
   }
 }
-
 // ==================== KIVRA SAAS / SUPERADMIN ====================
 
 async function requireSuperAdminSession() {
