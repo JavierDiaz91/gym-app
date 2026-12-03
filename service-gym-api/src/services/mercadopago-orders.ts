@@ -1,3 +1,4 @@
+
 import { randomUUID } from "node:crypto";
 import { sql } from "../db/neon";
 
@@ -18,6 +19,107 @@ export class MercadoPagoOrderError extends Error {
     this.name = "MercadoPagoOrderError";
   }
 }
+
+// ======================================================
+// Validar identificador de Mercado Pago Orders
+// ======================================================
+
+function isValidOrderId(orderId: string): boolean {
+  return /^ORD[A-Z0-9]{1,97}$/.test(orderId);
+}
+
+// ======================================================
+// Validar URL de Checkout
+// ======================================================
+
+function isValidCheckoutUrl(
+  checkoutUrl: string,
+  mpOrderId: string
+): boolean {
+  try {
+    const url = new URL(checkoutUrl);
+
+    return (
+      url.protocol === "https:" &&
+      url.hostname === "www.mercadopago.com.ar" &&
+      url.port === "" &&
+      !url.username &&
+      !url.password &&
+      url.pathname === "/checkout/v1/redirect" &&
+      url.searchParams.get("order_id") === mpOrderId
+    );
+  } catch {
+    return false;
+  }
+}
+
+// ======================================================
+// Consultar una orden en Mercado Pago
+// ======================================================
+
+export async function getMercadoPagoOrder(
+  mpOrderId: string,
+  accessToken: string
+) {
+  if (!isValidOrderId(mpOrderId)) {
+    throw new MercadoPagoOrderError(
+      "INVALID_MP_ORDER_ID",
+      "El identificador de la orden no es válido."
+    );
+  }
+
+  if (!accessToken.startsWith("APP_USR-")) {
+    throw new MercadoPagoOrderError(
+      "INVALID_TOKEN_MODE",
+      "La credencial no es compatible con Orders."
+    );
+  }
+
+  const response = await fetch(
+    `https://api.mercadopago.com/v1/orders/${encodeURIComponent(mpOrderId)}`,
+    {
+      method: "GET",
+      headers: {
+        Authorization: `Bearer ${accessToken}`,
+        Accept: "application/json",
+      },
+      redirect: "error",
+      signal: AbortSignal.timeout(15000),
+    }
+  );
+
+  if (!response.ok) {
+    console.warn("[MP ORDER GET]", {
+      mpOrderId,
+      httpStatus: response.status,
+    });
+
+    throw new MercadoPagoOrderError(
+      "MP_ORDER_QUERY_FAILED",
+      "No se pudo consultar la orden en Mercado Pago."
+    );
+  }
+
+  const data = await response.json().catch(() => null);
+
+  if (
+    !data ||
+    typeof data !== "object" ||
+    Array.isArray(data) ||
+    String(data.id ?? "") !== mpOrderId
+  ) {
+    throw new MercadoPagoOrderError(
+      "INVALID_MP_ORDER_RESPONSE",
+      "La respuesta de Mercado Pago es inconsistente."
+    );
+  }
+
+  return data;
+}
+
+// ======================================================
+// Crear o reutilizar una orden de Mercado Pago
+// ======================================================
 
 export async function createMercadoPagoOrder(
   input: CreateOrderInput
@@ -58,7 +160,10 @@ export async function createMercadoPagoOrder(
     );
   }
 
-  // Obtener el contexto real desde PostgreSQL.
+  // ====================================================
+  // Obtener el contexto real desde PostgreSQL
+  // ====================================================
+
   const [context] = await sql`
     SELECT
       p.name AS plan_name,
@@ -110,7 +215,10 @@ export async function createMercadoPagoOrder(
     );
   }
 
-  // Persistir la intención antes de llamar a Mercado Pago.
+  // ====================================================
+  // Persistir la intención antes de llamar a Mercado Pago
+  // ====================================================
+
   const externalReference = `kivra-order-${randomUUID()}`;
 
   const inserted = await sql`
@@ -150,14 +258,164 @@ export async function createMercadoPagoOrder(
 
   const order = inserted[0];
 
-  // En esta primera etapa no reenviamos órdenes inciertas.
-  // Evitamos generar un segundo cobro accidentalmente.
+  // ====================================================
+  // Recuperar una orden existente
+  // ====================================================
+
   if (!order) {
+    const [existingOrder] = await sql`
+      SELECT
+        id,
+        gym_id,
+        member_id,
+        plan_id,
+        subscription_id,
+        mp_seller_id,
+        mp_application_id,
+        mp_order_id,
+        checkout_url,
+        status
+      FROM public.mercadopago_orders
+      WHERE subscription_id = ${subscriptionId}
+        AND status IN (
+          'creating',
+          'created',
+          'requires_review'
+        )
+      LIMIT 1
+    `;
+
+    if (
+      !existingOrder ||
+      Number(existingOrder.gym_id) !== gymId ||
+      Number(existingOrder.member_id) !== memberId ||
+      Number(existingOrder.plan_id) !== planId ||
+      Number(existingOrder.subscription_id) !== subscriptionId ||
+      String(existingOrder.mp_seller_id) !== sellerId ||
+      String(existingOrder.mp_application_id) !== applicationId
+    ) {
+      throw new MercadoPagoOrderError(
+        "ORDER_CONTEXT_MISMATCH",
+        "La orden existente requiere revisión."
+      );
+    }
+
+    // ==================================================
+    // Verificar y reutilizar un checkout existente
+    // ==================================================
+
+    if (
+      existingOrder.status === "created" &&
+      existingOrder.mp_order_id &&
+      existingOrder.checkout_url
+    ) {
+      const existingMpOrderId =
+        String(existingOrder.mp_order_id);
+
+      const existingCheckoutUrl =
+        String(existingOrder.checkout_url);
+
+      if (
+        !isValidOrderId(existingMpOrderId) ||
+        !isValidCheckoutUrl(
+          existingCheckoutUrl,
+          existingMpOrderId
+        )
+      ) {
+        throw new MercadoPagoOrderError(
+          "INVALID_EXISTING_ORDER",
+          "La orden existente no es válida."
+        );
+      }
+
+      // Consultar el estado real en Mercado Pago.
+
+      const remoteOrder = await getMercadoPagoOrder(
+        existingMpOrderId,
+        accessToken
+      );
+
+      const [persistedOrder] = await sql`
+        SELECT
+          amount,
+          currency,
+          external_reference
+        FROM public.mercadopago_orders
+        WHERE id = ${String(existingOrder.id)}::uuid
+          AND status = 'created'
+      `;
+
+      // Validar que la orden remota coincida
+      // con la orden persistida localmente.
+
+      if (
+        !persistedOrder ||
+        String(remoteOrder.user_id ?? "") !== sellerId ||
+        String(
+          remoteOrder.integration_data?.application_id ?? ""
+        ) !== applicationId ||
+        String(remoteOrder.external_reference ?? "") !==
+          String(persistedOrder.external_reference) ||
+        remoteOrder.currency !== persistedOrder.currency ||
+        Number(remoteOrder.total_amount) !==
+          Number(persistedOrder.amount) ||
+        remoteOrder.checkout_url !== existingCheckoutUrl
+      ) {
+        throw new MercadoPagoOrderError(
+          "ORDER_CONTEXT_MISMATCH",
+          "La orden requiere revisión."
+        );
+      }
+
+      // Reutilizar únicamente órdenes creadas
+      // que no tengan un importe abonado.
+
+      if (
+        remoteOrder.status !== "created" ||
+        !["0", "0.00"].includes(
+          String(remoteOrder.total_paid_amount ?? "")
+        )
+      ) {
+        throw new MercadoPagoOrderError(
+          "ORDER_NOT_AVAILABLE",
+          "La orden ya no está disponible para iniciar un pago."
+        );
+      }
+
+      console.info("[MP ORDER REUSED]", {
+        mpOrderId: existingMpOrderId,
+        gymId,
+        memberId,
+        subscriptionId,
+      });
+
+      return {
+        id: existingMpOrderId,
+        checkout_url: existingCheckoutUrl,
+        init_point: existingCheckoutUrl,
+        sandbox_init_point: null,
+        checkout_mode: "orders",
+      };
+    }
+
+    // Una orden incierta no debe generar otro cobro.
+
+    if (existingOrder.status === "creating") {
+      throw new MercadoPagoOrderError(
+        "ORDER_CREATION_PENDING",
+        "Existe una orden cuya creación debe confirmarse."
+      );
+    }
+
     throw new MercadoPagoOrderError(
-      "ORDER_ALREADY_EXISTS",
-      "Ya existe una orden abierta para esta membresía."
+      "ORDER_REQUIRES_REVIEW",
+      "La orden requiere revisión antes de continuar."
     );
   }
+
+  // ====================================================
+  // Crear una nueva orden mediante Mercado Pago Orders
+  // ====================================================
 
   const response = await fetch(
     "https://api.mercadopago.com/v1/orders",
@@ -203,28 +461,16 @@ export async function createMercadoPagoOrder(
     );
   }
 
+  // ====================================================
+  // Validar la respuesta de Mercado Pago
+  // ====================================================
+
   const mpOrderId = String(data.id ?? "");
   const checkoutUrl = String(data.checkout_url ?? "");
 
-  let validCheckoutUrl = false;
-
-  try {
-    const url = new URL(checkoutUrl);
-
-    validCheckoutUrl =
-      url.protocol === "https:" &&
-      url.hostname === "www.mercadopago.com.ar" &&
-      url.pathname === "/checkout/v1/redirect" &&
-      !url.username &&
-      !url.password &&
-      url.searchParams.get("order_id") === mpOrderId;
-  } catch {
-    validCheckoutUrl = false;
-  }
-
   if (
-    !/^ORD[A-Z0-9]{1,97}$/.test(mpOrderId) ||
-    !validCheckoutUrl ||
+    !isValidOrderId(mpOrderId) ||
+    !isValidCheckoutUrl(checkoutUrl, mpOrderId) ||
     String(data.user_id ?? "") !== sellerId ||
     String(data.external_reference ?? "") !==
       String(order.external_reference) ||
@@ -239,6 +485,10 @@ export async function createMercadoPagoOrder(
       "Mercado Pago devolvió una orden inconsistente."
     );
   }
+
+  // ====================================================
+  // Guardar la orden confirmada en PostgreSQL
+  // ====================================================
 
   const [savedOrder] = await sql`
     UPDATE public.mercadopago_orders
@@ -255,7 +505,10 @@ export async function createMercadoPagoOrder(
       updated_at = NOW()
     WHERE id = ${String(order.id)}::uuid
       AND status = 'creating'
-    RETURNING id, mp_order_id, checkout_url
+    RETURNING
+      id,
+      mp_order_id,
+      checkout_url
   `;
 
   if (!savedOrder) {
@@ -272,6 +525,8 @@ export async function createMercadoPagoOrder(
     memberId,
     subscriptionId,
   });
+
+  // Mantener compatibilidad con el frontend existente.
 
   return {
     id: mpOrderId,
