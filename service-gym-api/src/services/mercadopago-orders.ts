@@ -1,6 +1,9 @@
 
 import { randomUUID } from "node:crypto";
 import { sql } from "../db/neon";
+import {
+  getMercadoPagoAccessToken,
+} from "./mercadopago-tokens";
 
 interface CreateOrderInput {
   gymId: number;
@@ -534,5 +537,297 @@ export async function createMercadoPagoOrder(
     init_point: checkoutUrl,
     sandbox_init_point: null,
     checkout_mode: "orders",
+  };
+}
+
+
+// ======================================================
+// Procesar y acreditar una orden de Mercado Pago
+// ======================================================
+
+export async function processMercadoPagoOrder(
+  mpOrderId: string
+) {
+  if (!isValidOrderId(mpOrderId)) {
+    throw new MercadoPagoOrderError(
+      "INVALID_MP_ORDER_ID",
+      "El identificador de la orden no es válido."
+    );
+  }
+
+  // Obtener la orden persistida localmente.
+  // No confiar en los datos enviados por el webhook.
+
+  const [localOrder] = await sql`
+    SELECT
+      id,
+      gym_id,
+      member_id,
+      plan_id,
+      subscription_id,
+      mp_order_id,
+      mp_seller_id,
+      mp_application_id,
+      external_reference,
+      amount,
+      currency,
+      status,
+      payment_id
+    FROM public.mercadopago_orders
+    WHERE mp_order_id = ${mpOrderId}
+    LIMIT 1
+  `;
+
+  if (!localOrder) {
+    console.info("[MP ORDER UNKNOWN]", {
+      mpOrderId,
+    });
+
+    return {
+      status: "unknown",
+      paymentId: null,
+    };
+  }
+
+  const gymId = Number(localOrder.gym_id);
+  const sellerId = String(localOrder.mp_seller_id);
+  const applicationId = String(
+    localOrder.mp_application_id
+  );
+
+  if (
+    !Number.isSafeInteger(gymId) ||
+    gymId <= 0 ||
+    !/^\d+$/.test(sellerId) ||
+    !/^\d+$/.test(applicationId)
+  ) {
+    throw new MercadoPagoOrderError(
+      "INVALID_LOCAL_ORDER",
+      "El contexto de la orden es inválido."
+    );
+  }
+
+  // Verificar que la cuenta vinculada siga siendo
+  // la misma que generó la orden.
+
+  const [config] = await sql`
+    SELECT mp_user_id, live_mode
+    FROM public.tenant_payment_configs
+    WHERE tenant_id = ${String(gymId)}
+      AND provider = 'mercadopago'
+    LIMIT 1
+  `;
+
+  if (
+    !config ||
+    String(config.mp_user_id) !== sellerId ||
+    config.live_mode !== true ||
+    process.env.MP_CLIENT_ID?.trim() !== applicationId
+  ) {
+    throw new MercadoPagoOrderError(
+      "ORDER_ACCOUNT_MISMATCH",
+      "La cuenta vinculada no coincide con la orden."
+    );
+  }
+
+  // Obtener la credencial OAuth del gimnasio.
+
+  const accessToken =
+    await getMercadoPagoAccessToken(gymId);
+
+  // Consultar directamente la API de Mercado Pago.
+
+  const remoteOrder = await getMercadoPagoOrder(
+    mpOrderId,
+    accessToken
+  );
+
+  // ====================================================
+  // Validar identidad y contexto de la orden
+  // ====================================================
+
+  if (
+    String(remoteOrder.id ?? "") !== mpOrderId ||
+    String(remoteOrder.user_id ?? "") !== sellerId ||
+    String(
+      remoteOrder.integration_data?.application_id ?? ""
+    ) !== applicationId ||
+    String(remoteOrder.external_reference ?? "") !==
+      String(localOrder.external_reference) ||
+    remoteOrder.type !== "online" ||
+    remoteOrder.currency !== "ARS" ||
+    localOrder.currency !== "ARS"
+  ) {
+    throw new MercadoPagoOrderError(
+      "ORDER_CONTEXT_MISMATCH",
+      "La orden remota no coincide con la orden local."
+    );
+  }
+
+  // Convertir importes a centavos sin tolerancias
+  // ni comparaciones aproximadas.
+
+  const toCents = (value: unknown): number | null => {
+    if (
+      typeof value !== "string" &&
+      typeof value !== "number"
+    ) {
+      return null;
+    }
+
+    const text = String(value);
+
+    if (!/^\d{1,10}(\.\d{1,2})?$/.test(text)) {
+      return null;
+    }
+
+    const [whole, fraction = ""] = text.split(".");
+
+    const cents =
+      Number(whole) * 100 +
+      Number(fraction.padEnd(2, "0"));
+
+    return Number.isSafeInteger(cents)
+      ? cents
+      : null;
+  };
+
+  const expectedAmount = toCents(localOrder.amount);
+  const totalAmount = toCents(remoteOrder.total_amount);
+
+  if (
+    expectedAmount === null ||
+    expectedAmount <= 0 ||
+    totalAmount !== expectedAmount
+  ) {
+    throw new MercadoPagoOrderError(
+      "ORDER_AMOUNT_MISMATCH",
+      "El importe de la orden no coincide."
+    );
+  }
+
+  // ====================================================
+  // Procesar únicamente órdenes acreditadas
+  // ====================================================
+
+  if (
+    remoteOrder.status !== "processed" ||
+    remoteOrder.status_detail !== "accredited"
+  ) {
+    console.info("[MP ORDER NOT ACCREDITED]", {
+      mpOrderId,
+      status: remoteOrder.status,
+      statusDetail: remoteOrder.status_detail,
+    });
+
+    return {
+      status: "not_accredited",
+      paymentId: null,
+    };
+  }
+
+  // Verificar el importe efectivamente abonado.
+
+  const totalPaidAmount = toCents(
+    remoteOrder.total_paid_amount
+  );
+
+  if (totalPaidAmount !== expectedAmount) {
+    throw new MercadoPagoOrderError(
+      "ORDER_PAID_AMOUNT_MISMATCH",
+      "El importe abonado no coincide con la orden."
+    );
+  }
+
+  // ====================================================
+  // Identificar la transacción acreditada
+  // ====================================================
+
+  const payments = remoteOrder.transactions?.payments;
+
+  if (!Array.isArray(payments)) {
+    throw new MercadoPagoOrderError(
+      "INVALID_ORDER_TRANSACTIONS",
+      "La orden no contiene transacciones válidas."
+    );
+  }
+
+  const accreditedPayments = payments.filter(
+    (payment: any) =>
+      payment?.status === "processed" &&
+      payment?.status_detail === "accredited"
+  );
+
+  // Por ahora Kivra admite una única transacción
+  // acreditada por orden.
+
+  if (accreditedPayments.length !== 1) {
+    throw new MercadoPagoOrderError(
+      "ORDER_REQUIRES_REVIEW",
+      "La orden requiere revisión de sus transacciones."
+    );
+  }
+
+  const payment = accreditedPayments[0];
+
+  const transactionId = String(
+    payment.reference_id ?? ""
+  );
+
+  if (
+    !/^\d{1,30}$/.test(transactionId) ||
+    toCents(payment.amount) !== expectedAmount ||
+    toCents(payment.paid_amount) !== expectedAmount
+  ) {
+    throw new MercadoPagoOrderError(
+      "INVALID_ORDER_PAYMENT",
+      "La transacción acreditada es inconsistente."
+    );
+  }
+
+  // ====================================================
+  // Acreditación atómica en PostgreSQL
+  // ====================================================
+
+  const [settlement] = await sql`
+    SELECT public.settle_gym_mercadopago_order(
+      ${mpOrderId}::text,
+      ${sellerId}::text,
+      ${applicationId}::text,
+      ${String(localOrder.external_reference)}::text,
+      ${transactionId}::text,
+      ${String(localOrder.amount)}::numeric,
+      'ARS'::text,
+      'processed'::text,
+      'accredited'::text
+    ) AS payment_id
+  `;
+
+  const paymentId = Number(settlement?.payment_id);
+
+  if (
+    !Number.isSafeInteger(paymentId) ||
+    paymentId <= 0
+  ) {
+    throw new MercadoPagoOrderError(
+      "ORDER_SETTLEMENT_FAILED",
+      "No se pudo acreditar el pago."
+    );
+  }
+
+  console.info("[MP ORDER SETTLED]", {
+    mpOrderId,
+    gymId,
+    memberId: Number(localOrder.member_id),
+    subscriptionId: Number(
+      localOrder.subscription_id
+    ),
+    transactionId,
+    paymentId,
+  });
+
+  return {
+    status: "processed",
+    paymentId,
   };
 }
