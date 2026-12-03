@@ -1006,12 +1006,15 @@ export async function getAttendanceStats(): Promise<AttendanceStat[]> {
       SELECT
         COUNT(*) AS total_visits,
         COUNT(DISTINCT a.member_id) AS unique_members,
-        DATE(a.check_in) AS date
+        (
+          a.check_in AT TIME ZONE 'UTC'
+          AT TIME ZONE 'America/Argentina/Buenos_Aires'
+        )::date AS date
       FROM attendance a
       JOIN members m ON a.member_id = m.id
-      WHERE a.check_in >= NOW() - INTERVAL '30 days'
+      WHERE a.check_in >= (NOW() AT TIME ZONE 'UTC') - INTERVAL '30 days'
         AND m.gym_id = ${session.gymId}
-      GROUP BY DATE(a.check_in)
+      GROUP BY 3
       ORDER BY date DESC
     `;
 
@@ -1048,14 +1051,26 @@ export async function getDashboardStats() {
           SELECT COUNT(*) AS count
           FROM attendance a
           JOIN members m ON a.member_id = m.id
-          WHERE DATE(a.check_in) = CURRENT_DATE
+          WHERE (
+            a.check_in AT TIME ZONE 'UTC'
+            AT TIME ZONE 'America/Argentina/Buenos_Aires'
+          )::date = (
+            NOW() AT TIME ZONE 'America/Argentina/Buenos_Aires'
+          )::date
             AND m.gym_id = ${session.gymId}
         `,
         sql`
           SELECT COALESCE(SUM(p.amount), 0) AS total
           FROM payments p
           JOIN members m ON p.member_id = m.id
-          WHERE DATE(p.payment_date) >= DATE_TRUNC('month', CURRENT_DATE)
+          WHERE DATE_TRUNC(
+            'month',
+            p.payment_date AT TIME ZONE 'UTC'
+            AT TIME ZONE 'America/Argentina/Buenos_Aires'
+          ) = DATE_TRUNC(
+            'month',
+            NOW() AT TIME ZONE 'America/Argentina/Buenos_Aires'
+          )
             AND m.gym_id = ${session.gymId}
         `,
       ]);
@@ -1076,7 +1091,6 @@ export async function getDashboardStats() {
     };
   }
 }
-
 // ==================== TRAINER---RUTINAS (ÚNICA Y CORREGIDA) ====================
 
 // 2. GUARDAR O ACTUALIZAR RUTINA
