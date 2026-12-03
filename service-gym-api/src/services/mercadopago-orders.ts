@@ -1,4 +1,3 @@
-
 import { randomUUID } from "node:crypto";
 import { sql } from "../db/neon";
 import {
@@ -224,6 +223,20 @@ export async function createMercadoPagoOrder(
 
   const externalReference = `kivra-order-${randomUUID()}`;
 
+  // Verify the token belongs to the persisted seller before any POST.
+  const accountResponse = await fetch("https://api.mercadopago.com/users/me", {
+    headers: { Authorization: `Bearer ${accessToken}`, Accept: "application/json" },
+    redirect: "error", signal: AbortSignal.timeout(15000),
+  });
+  const account = await accountResponse.json().catch(() => null);
+  if (!accountResponse.ok || String(account?.id ?? "") !== sellerId) {
+    throw new MercadoPagoOrderError("ORDER_ACCOUNT_MISMATCH", "La credencial no pertenece al vendedor.");
+  }
+  const payload = {
+    type: "online", processing_mode: "manual", total_amount: amount,
+    external_reference: externalReference,
+    items: [{ title: String(context.plan_name), unit_price: amount, quantity: 1 }],
+  };
   const inserted = await sql`
     INSERT INTO public.mercadopago_orders (
       gym_id,
@@ -235,7 +248,8 @@ export async function createMercadoPagoOrder(
       external_reference,
       amount,
       currency,
-      status
+      status,
+      request_payload
     )
     VALUES (
       ${gymId},
@@ -247,19 +261,21 @@ export async function createMercadoPagoOrder(
       ${externalReference},
       ${amount}::numeric,
       'ARS',
-      'creating'
+      'creating',
+      ${JSON.stringify(payload)}::jsonb
     )
     ON CONFLICT (subscription_id)
     WHERE status IN (
       'creating',
       'created',
+      'settling',
       'requires_review'
     )
     DO NOTHING
     RETURNING *
   `;
 
-  const order = inserted[0];
+  let order = inserted[0];
 
   // ====================================================
   // Recuperar una orden existente
@@ -267,22 +283,13 @@ export async function createMercadoPagoOrder(
 
   if (!order) {
     const [existingOrder] = await sql`
-      SELECT
-        id,
-        gym_id,
-        member_id,
-        plan_id,
-        subscription_id,
-        mp_seller_id,
-        mp_application_id,
-        mp_order_id,
-        checkout_url,
-        status
+      SELECT *
       FROM public.mercadopago_orders
       WHERE subscription_id = ${subscriptionId}
         AND status IN (
           'creating',
           'created',
+          'settling',
           'requires_review'
         )
       LIMIT 1
@@ -401,143 +408,97 @@ export async function createMercadoPagoOrder(
       };
     }
 
-    // Una orden incierta no debe generar otro cobro.
-
-    if (existingOrder.status === "creating") {
-      throw new MercadoPagoOrderError(
-        "ORDER_CREATION_PENDING",
-        "Existe una orden cuya creación debe confirmarse."
-      );
+    if (existingOrder.status !== "creating") {
+      throw new MercadoPagoOrderError("ORDER_REQUIRES_REVIEW", "La orden requiere revisión.");
     }
-
-    throw new MercadoPagoOrderError(
-      "ORDER_REQUIRES_REVIEW",
-      "La orden requiere revisión antes de continuar."
-    );
+    order = existingOrder;
   }
 
-  // ====================================================
-  // Crear una nueva orden mediante Mercado Pago Orders
-  // ====================================================
+  // A previously attempted POST is never replayed automatically until
+  // the provider's idempotency retention guarantee is established.
+  if (String(order.amount) !== amount) {
+    throw new MercadoPagoOrderError("ORDER_CONTEXT_MISMATCH", "El importe original requiere revisión.");
+  }
+  const lockId = randomUUID();
+  const [locked] = await sql`
+    UPDATE public.mercadopago_orders
+    SET creation_lock_id = ${lockId}::uuid,
+        creation_lock_until = NOW() + INTERVAL '120 seconds',
+        creation_attempts = creation_attempts + 1,
+        last_attempt_at = NOW(), updated_at = NOW()
+    WHERE id = ${String(order.id)}::uuid AND status = 'creating'
+      AND creation_attempts = 0 AND request_payload IS NOT NULL
+      AND creation_lock_id IS NULL
+    RETURNING *
+  `;
+  if (!locked) {
+    await sql`
+      UPDATE public.mercadopago_orders
+      SET status = 'requires_review', last_error_code = 'UNCERTAIN_CREATION',
+          creation_lock_id = NULL, creation_lock_until = NULL, updated_at = NOW()
+      WHERE id = ${String(order.id)}::uuid AND status = 'creating'
+        AND (creation_lock_until IS NULL OR creation_lock_until <= NOW())
+    `;
+    throw new MercadoPagoOrderError("ORDER_CREATION_PENDING", "La creación está pendiente de confirmación o revisión.");
+  }
 
-  const response = await fetch(
-    "https://api.mercadopago.com/v1/orders",
-    {
+  try {
+    const response = await fetch("https://api.mercadopago.com/v1/orders", {
       method: "POST",
       headers: {
-        Authorization: `Bearer ${accessToken}`,
-        "Content-Type": "application/json",
-        Accept: "application/json",
-        "X-Idempotency-Key": String(
-          order.idempotency_key
-        ),
+        Authorization: `Bearer ${accessToken}`, "Content-Type": "application/json",
+        Accept: "application/json", "X-Idempotency-Key": String(locked.idempotency_key),
       },
-      body: JSON.stringify({
-        type: "online",
-        processing_mode: "manual",
-        total_amount: amount,
-        external_reference: order.external_reference,
-        items: [
-          {
-            title: String(context.plan_name),
-            unit_price: amount,
-            quantity: 1,
-          },
-        ],
-      }),
-      redirect: "error",
-      signal: AbortSignal.timeout(15000),
-    }
-  );
-
-  const data = await response.json().catch(() => null);
-
-  if (!response.ok || !data) {
-    console.error("[MP ORDER CREATE]", {
-      localOrderId: order.id,
-      httpStatus: response.status,
+      body: JSON.stringify(locked.request_payload),
+      redirect: "error", signal: AbortSignal.timeout(15000),
     });
-
-    throw new MercadoPagoOrderError(
-      "MP_ORDER_CREATION_FAILED",
-      "No se pudo confirmar la creación de la orden."
-    );
+    const data = await response.json().catch(() => null);
+    const mpOrderId = String(data?.id ?? "");
+    if (!response.ok || !isValidOrderId(mpOrderId)) {
+      throw new MercadoPagoOrderError("MP_ORDER_CREATION_FAILED", "No se pudo confirmar la creación de la orden.");
+    }
+    const remote = await getMercadoPagoOrder(mpOrderId, accessToken);
+    const checkoutUrl = String(remote.checkout_url ?? "");
+    if (String(remote.user_id ?? "") !== sellerId ||
+        String(remote.integration_data?.application_id ?? "") !== applicationId ||
+        String(remote.external_reference ?? "") !== String(locked.external_reference) ||
+        remote.currency !== "ARS" || remote.type !== "online" ||
+        Number(remote.total_amount) !== Number(locked.amount) ||
+        !isValidCheckoutUrl(checkoutUrl, mpOrderId)) {
+      throw new MercadoPagoOrderError("INVALID_MP_ORDER_RESPONSE", "La orden remota es inconsistente.");
+    }
+    const [saved] = await sql`
+      UPDATE public.mercadopago_orders
+      SET mp_order_id = ${mpOrderId}, checkout_url = ${checkoutUrl},
+          mp_status = ${String(remote.status)},
+          mp_status_detail = ${remote.status_detail ? String(remote.status_detail) : null},
+          status = 'created', creation_lock_id = NULL, creation_lock_until = NULL,
+          last_error_code = NULL, updated_at = NOW()
+      WHERE id = ${String(locked.id)}::uuid AND status = 'creating'
+        AND creation_lock_id = ${lockId}::uuid
+      RETURNING id
+    `;
+    if (!saved) throw new MercadoPagoOrderError("ORDER_PERSISTENCE_FAILED", "No se pudo guardar la orden.");
+    if (remote.status === "processed" && remote.status_detail === "accredited") {
+      await processMercadoPagoOrder(mpOrderId);
+      throw new MercadoPagoOrderError("ORDER_NOT_AVAILABLE", "La orden ya fue abonada.");
+    }
+    if (remote.status !== "created" || !["0", "0.00"].includes(String(remote.total_paid_amount ?? ""))) {
+      throw new MercadoPagoOrderError("ORDER_NOT_AVAILABLE", "La orden no está disponible para iniciar un pago.");
+    }
+    return { id: mpOrderId, checkout_url: checkoutUrl, init_point: checkoutUrl,
+      sandbox_init_point: null, checkout_mode: "orders" };
+  } catch (error) {
+    await sql`
+      UPDATE public.mercadopago_orders
+      SET status = 'requires_review', creation_lock_id = NULL, creation_lock_until = NULL,
+          last_error_code = ${error instanceof MercadoPagoOrderError ? error.code : "UNCERTAIN_CREATION"},
+          updated_at = NOW()
+      WHERE id = ${String(locked.id)}::uuid AND status = 'creating'
+        AND creation_lock_id = ${lockId}::uuid
+    `;
+    throw error;
   }
-
-  // ====================================================
-  // Validar la respuesta de Mercado Pago
-  // ====================================================
-
-  const mpOrderId = String(data.id ?? "");
-  const checkoutUrl = String(data.checkout_url ?? "");
-
-  if (
-    !isValidOrderId(mpOrderId) ||
-    !isValidCheckoutUrl(checkoutUrl, mpOrderId) ||
-    String(data.user_id ?? "") !== sellerId ||
-    String(data.external_reference ?? "") !==
-      String(order.external_reference) ||
-    String(data.integration_data?.application_id ?? "") !==
-      applicationId ||
-    data.currency !== "ARS" ||
-    Number(data.total_amount) !== Number(amount) ||
-    data.status !== "created"
-  ) {
-    throw new MercadoPagoOrderError(
-      "INVALID_MP_ORDER_RESPONSE",
-      "Mercado Pago devolvió una orden inconsistente."
-    );
-  }
-
-  // ====================================================
-  // Guardar la orden confirmada en PostgreSQL
-  // ====================================================
-
-  const [savedOrder] = await sql`
-    UPDATE public.mercadopago_orders
-    SET
-      mp_order_id = ${mpOrderId},
-      checkout_url = ${checkoutUrl},
-      mp_status = ${String(data.status)},
-      mp_status_detail = ${
-        data.status_detail
-          ? String(data.status_detail)
-          : null
-      },
-      status = 'created',
-      updated_at = NOW()
-    WHERE id = ${String(order.id)}::uuid
-      AND status = 'creating'
-    RETURNING
-      id,
-      mp_order_id,
-      checkout_url
-  `;
-
-  if (!savedOrder) {
-    throw new MercadoPagoOrderError(
-      "ORDER_PERSISTENCE_FAILED",
-      "No se pudo confirmar el registro de la orden."
-    );
-  }
-
-  console.info("[MP ORDER CREATED]", {
-    localOrderId: savedOrder.id,
-    mpOrderId,
-    gymId,
-    memberId,
-    subscriptionId,
-  });
-
-  // Mantener compatibilidad con el frontend existente.
-
-  return {
-    id: mpOrderId,
-    checkout_url: checkoutUrl,
-    init_point: checkoutUrl,
-    sandbox_init_point: null,
-    checkout_mode: "orders",
-  };
 }
 
 
