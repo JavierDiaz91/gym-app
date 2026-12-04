@@ -4179,3 +4179,53 @@ export async function getMemberAssignedTrainer(memberId: number) {
     is_active: rows[0].is_active !== false,
   };
 }
+
+export async function getMercadoPagoConnectionStatusAction(): Promise<{
+  status:
+    | "not_connected"
+    | "connected"
+    | "reauthorization_required"
+    | "unavailable";
+}> {
+  try {
+    const session = await requireGymAdminSession();
+
+    await requireModuleAccess(session, "payments");
+
+    const config = getMercadoPagoOAuthConfig();
+
+    const response = await fetch(
+      `${config.apiOrigin}/api/mercadopago/connection-status`,
+      {
+        method: "GET",
+        headers: await getApiAuthHeaders(),
+        cache: "no-store",
+        redirect: "error",
+        signal: AbortSignal.timeout(60000),
+      }
+    );
+
+    if (!response.ok) {
+      return { status: "unavailable" };
+    }
+
+    const result = await response.json();
+
+    if (result?.success !== true) {
+      return { status: "unavailable" };
+    }
+
+    switch (result.status) {
+      case "not_connected":
+      case "connected":
+      case "reauthorization_required":
+      case "unavailable":
+        return { status: result.status };
+
+      default:
+        return { status: "unavailable" };
+    }
+  } catch {
+    return { status: "unavailable" };
+  }
+}
