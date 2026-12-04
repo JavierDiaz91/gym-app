@@ -1,3 +1,4 @@
+
 import { Router } from "express";
 
 import {
@@ -39,6 +40,7 @@ router.post(
   authenticate,
   checkTenantStatus,
   requireRole("admin"),
+  requireModule("payments"),
   connectMercadoPago
 );
 
@@ -48,6 +50,7 @@ router.post(
   authenticate,
   checkTenantStatus,
   requireRole("admin"),
+  requireModule("payments"),
   mercadoPagoCallback
 );
 
