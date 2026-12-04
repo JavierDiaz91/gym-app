@@ -110,6 +110,47 @@ function getWebhookSecrets(): string[] {
   return [secret];
 }
 
+// Keep the original signed timestamp unchanged for SDK verification.
+function verifyWebhookTimestamp(xSignature: string): string | undefined {
+  const timestamps: string[] = [];
+
+  for (const part of xSignature.split(",")) {
+    const separator = part.indexOf("=");
+    const key = (separator === -1 ? part : part.slice(0, separator))
+      .trim().toLowerCase();
+    if (key === "ts") {
+      timestamps.push(separator === -1 ? "" : part.slice(separator + 1).trim());
+    }
+  }
+
+  if (timestamps.length !== 1) {
+    return timestamps.length === 0 ? "MissingTimestamp" : "DuplicateTimestamp";
+  }
+
+  const timestamp = timestamps[0];
+  if (!/^[1-9]\d{9}(?:\d{3})?$/.test(timestamp)) {
+    return "InvalidTimestamp";
+  }
+
+  const timestampMs = Number(timestamp) * (timestamp.length === 10 ? 1000 : 1);
+  const ageMs = Date.now() - timestampMs;
+  const maxAge = process.env.MP_WEBHOOK_MAX_AGE_SECONDS;
+
+  if (maxAge !== undefined &&
+      (!/^[1-9]\d{0,7}$/.test(maxAge) || Number(maxAge) > 2592000)) {
+    throw new Error("Invalid MP_WEBHOOK_MAX_AGE_SECONDS configuration.");
+  }
+
+  if (ageMs < -300_000) {
+    return "TimestampInFuture";
+  }
+  if (maxAge !== undefined && ageMs > Number(maxAge) * 1000) {
+    return "TimestampOutOfTolerance";
+  }
+
+  return undefined;
+}
+
 function verifyWebhookSignature(req: Request): {
   valid: boolean;
   reason?: string;
@@ -118,16 +159,14 @@ function verifyWebhookSignature(req: Request): {
   const xRequestId = String(req.header("x-request-id") || "").trim();
   const rawDataId = req.query["data.id"];
 
-if (
-  typeof rawDataId !== "string" ||
-  !/^(?:\d{1,30}|ORD[A-Z0-9]{1,97})$/.test(rawDataId)
-) {
-  return {
-    valid: false,
-    reason: "InvalidDataId",
-  };
-}
-const queryDataId = rawDataId.toLowerCase();
+  if (
+    typeof rawDataId !== "string" ||
+    !/^(?:\d{1,30}|ORD[A-Z0-9]{1,97})$/.test(rawDataId)
+  ) {
+    return { valid: false, reason: "InvalidDataId" };
+  }
+
+  const queryDataId = rawDataId.toLowerCase();
   if (!xSignature || !xRequestId) {
     return {
       valid: false,
@@ -145,6 +184,12 @@ const queryDataId = rawDataId.toLowerCase();
         dataId: queryDataId,
         secret,
       });
+
+      const timestampReason = verifyWebhookTimestamp(xSignature);
+      if (timestampReason) {
+        return { valid: false, reason: timestampReason };
+      }
+
       return { valid: true };
     } catch (error) {
       if (error instanceof InvalidWebhookSignatureError) {
@@ -155,10 +200,7 @@ const queryDataId = rawDataId.toLowerCase();
     }
   }
 
-  return {
-    valid: false,
-    reason: lastReason,
-  };
+  return { valid: false, reason: lastReason };
 }
 
 function getOAuthRedirectUri(): string | null {
