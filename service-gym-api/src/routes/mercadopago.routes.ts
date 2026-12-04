@@ -1,4 +1,3 @@
-
 import { Router } from "express";
 
 import {
@@ -11,6 +10,7 @@ import {
 import {
   mercadoPagoConnectionStatus,
 } from "../controllers/mercadopago-connection.controller";
+import { reconcileOrder } from "../controllers/mercadopago-reconciliation.controller";
 
 import {
   authenticate,
@@ -62,6 +62,15 @@ router.post(
   requireRole("admin", "member"),
   requireModule("payments"),
   createPreference
+);
+
+router.post(
+  "/reconcile-order",
+  authenticate,
+  checkTenantStatus,
+  requireRole("admin"),
+  requireModule("payments"),
+  reconcileOrder
 );
 
 // Recepcion de notificaciones de pago.
