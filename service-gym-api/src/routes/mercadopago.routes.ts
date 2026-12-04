@@ -1,4 +1,3 @@
-
 import { Router } from "express";
 
 import {
@@ -9,15 +8,30 @@ import {
 } from "../controllers/mercadopago.controller";
 
 import {
+  mercadoPagoConnectionStatus,
+} from "../controllers/mercadopago-connection.controller";
+
+import {
   authenticate,
   requireRole,
 } from "../middlewares/auth";
 
 import {
   checkTenantStatus,
+  requireModule,
 } from "../middlewares/checkTenantStatus";
 
 const router = Router();
+
+// Consultar el estado de vinculacion del gimnasio.
+router.get(
+  "/connection-status",
+  authenticate,
+  checkTenantStatus,
+  requireRole("admin"),
+  requireModule("payments"),
+  mercadoPagoConnectionStatus
+);
 
 // Iniciar la vinculacion OAuth del gimnasio.
 router.post(
