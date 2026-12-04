@@ -140,22 +140,25 @@ export async function getMercadoPagoOrder(
 // Crear o reutilizar una orden de Mercado Pago
 // ======================================================
 
-// Solo habilitar el checkout de una orden creada sin pagos asociados.
+// Only allow an unpaid new order or an explicitly retryable failed order.
+function isZeroOrAbsent(value: unknown): boolean {
+  return value == null || ((typeof value === "string" || typeof value === "number") && /^0(?:\.0{1,2})?$/.test(String(value)));
+}
+
 function isOrderAvailableForCheckout(order: any): boolean {
-  if (order.status !== "created") return false;
-
-  const hasPaidAmount = Object.prototype.hasOwnProperty.call(
-    order, "total_paid_amount"
-  );
-  if (hasPaidAmount && !["0", "0.0", "0.00"].includes(
-    String(order.total_paid_amount)
-  )) return false;
-
+  if (!isZeroOrAbsent(order.total_paid_amount)) return false;
   const transactions = order.transactions;
-  if (transactions == null) return true;
-  if (typeof transactions !== "object" || Array.isArray(transactions)) return false;
-  const payments = transactions.payments;
-  return payments == null || (Array.isArray(payments) && payments.length === 0);
+  if (transactions != null && (typeof transactions !== "object" || Array.isArray(transactions))) return false;
+  const payments = transactions?.payments;
+  if (order.status === "created") {
+    return payments == null || (Array.isArray(payments) && payments.length === 0);
+  }
+  return order.status === "action_required" &&
+    order.status_detail === "waiting_retry" &&
+    Array.isArray(payments) && payments.length > 0 &&
+    payments.every((payment: any) => payment != null &&
+      typeof payment === "object" && !Array.isArray(payment) &&
+      payment.status === "failed" && isZeroOrAbsent(payment.paid_amount));
 }
 
 export async function createMercadoPagoOrder(
@@ -401,6 +404,7 @@ export async function createMercadoPagoOrder(
         ) !== applicationId ||
         String(remoteOrder.external_reference ?? "") !==
           String(persistedOrder.external_reference) ||
+        remoteOrder.type !== "online" ||
         remoteOrder.currency !== persistedOrder.currency ||
         Number(remoteOrder.total_amount) !==
           Number(persistedOrder.amount) ||
@@ -420,6 +424,21 @@ export async function createMercadoPagoOrder(
           "ORDER_NOT_AVAILABLE",
           "La orden ya no está disponible para iniciar un pago."
         );
+      }
+
+      // Do not overwrite a concurrently settled order.
+      const [reusable] = await sql`
+        UPDATE public.mercadopago_orders
+        SET mp_status = ${String(remoteOrder.status)},
+            mp_status_detail = ${remoteOrder.status_detail === "waiting_retry" ? "waiting_retry" : null},
+            updated_at = NOW()
+        WHERE id = ${String(existingOrder.id)}::uuid
+          AND status = 'created' AND payment_id IS NULL
+          AND (mp_status IS DISTINCT FROM 'action_required' OR ${String(remoteOrder.status)} = 'action_required')
+        RETURNING id
+      `;
+      if (!reusable) {
+        throw new MercadoPagoOrderError("ORDER_NOT_AVAILABLE", "La orden requiere una nueva verificación.");
       }
 
       console.info("[MP ORDER REUSED]", {
@@ -705,6 +724,17 @@ export async function processMercadoPagoOrder(
     remoteOrder.status !== "processed" ||
     remoteOrder.status_detail !== "accredited"
   ) {
+    if (remoteOrder.status === "action_required" &&
+        remoteOrder.status_detail === "waiting_retry" &&
+        isOrderAvailableForCheckout(remoteOrder)) {
+      await sql`
+        UPDATE public.mercadopago_orders
+        SET mp_status = 'action_required', mp_status_detail = 'waiting_retry',
+            updated_at = NOW()
+        WHERE id = ${String(localOrder.id)}::uuid
+          AND status = 'created' AND payment_id IS NULL
+      `;
+    }
     console.info("[MP ORDER NOT ACCREDITED]", {
       mpOrderId,
       status: remoteOrder.status,
