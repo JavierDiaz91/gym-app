@@ -59,7 +59,8 @@ router.post(
   "/create-preference",
   authenticate,
   checkTenantStatus,
-  requireRole("admin", "member", "superadmin"),
+  requireRole("admin", "member"),
+  requireModule("payments"),
   createPreference
 );
 
