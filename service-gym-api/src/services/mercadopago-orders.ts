@@ -270,9 +270,35 @@ export async function createMercadoPagoOrder(
   if (!accountResponse.ok || String(account?.id ?? "") !== sellerId) {
     throw new MercadoPagoOrderError("ORDER_ACCOUNT_MISMATCH", "La credencial no pertenece al vendedor.");
   }
+  const frontendUrl = process.env.FRONTEND_URL?.trim();
+  let frontendOrigin: URL;
+  try {
+    frontendOrigin = new URL(frontendUrl ?? "");
+    if (frontendOrigin.protocol !== "https:" || frontendOrigin.username || frontendOrigin.password) {
+      throw new Error("Invalid frontend URL");
+    }
+  } catch {
+    throw new MercadoPagoOrderError(
+      "INVALID_RETURN_URL",
+      "La URL de retorno de Kivra no es válida."
+    );
+  }
+
+  const returnUrl = new URL("/pagos/retorno", frontendOrigin.origin).toString();
+
   const payload = {
-    type: "online", processing_mode: "manual", total_amount: amount,
+    type: "online",
+    processing_mode: "manual",
+    total_amount: amount,
     external_reference: externalReference,
+    config: {
+      online: {
+        success_url: returnUrl,
+        failure_url: returnUrl,
+        pending_url: returnUrl,
+        auto_return: "all",
+      },
+    },
     items: [{ title: String(context.plan_name), unit_price: amount, quantity: 1 }],
   };
   const inserted = await sql`
