@@ -582,7 +582,8 @@ export async function createMercadoPagoOrder(
 // ======================================================
 
 export async function processMercadoPagoOrder(
-  mpOrderId: string
+  mpOrderId: string,
+  expectedGymId?: number
 ) {
   if (!isValidOrderId(mpOrderId)) {
     throw new MercadoPagoOrderError(
@@ -611,10 +612,11 @@ export async function processMercadoPagoOrder(
       payment_id
     FROM public.mercadopago_orders
     WHERE mp_order_id = ${mpOrderId}
+      AND (${expectedGymId ?? null}::integer IS NULL OR gym_id = ${expectedGymId ?? null}::integer)
     LIMIT 1
   `;
 
-  if (!localOrder) {
+  if (!localOrder || (expectedGymId !== undefined && !["created", "processed"].includes(String(localOrder.status)))) {
     console.info("[MP ORDER UNKNOWN]", {
       mpOrderId,
     });
@@ -761,6 +763,17 @@ export async function processMercadoPagoOrder(
           AND status = 'created' AND payment_id IS NULL
       `;
     }
+    // Record only the observed processing state; never release the order.
+    if (expectedGymId !== undefined && remoteOrder.status === "processing" &&
+        remoteOrder.status_detail === "in_process") {
+      await sql`
+        UPDATE public.mercadopago_orders
+        SET mp_status = 'processing', mp_status_detail = 'in_process', updated_at = NOW()
+        WHERE id = ${String(localOrder.id)}::uuid
+          AND gym_id = ${expectedGymId} AND status = 'created' AND payment_id IS NULL
+          AND mp_status IS DISTINCT FROM 'action_required'
+      `;
+    }
     console.info("[MP ORDER NOT ACCREDITED]", {
       mpOrderId,
       status: remoteOrder.status,
@@ -770,6 +783,8 @@ export async function processMercadoPagoOrder(
     return {
       status: "not_accredited",
       paymentId: null,
+      remoteStatus: typeof remoteOrder.status === "string" ? remoteOrder.status : null,
+      remoteStatusDetail: typeof remoteOrder.status_detail === "string" ? remoteOrder.status_detail : null,
     };
   }
 
@@ -877,4 +892,16 @@ export async function processMercadoPagoOrder(
     status: "processed",
     paymentId,
   };
+}
+
+// Manual reconciliation uses the same authoritative settlement path as webhooks.
+export async function reconcileMercadoPagoOrder(gymId: number, mpOrderId: string) {
+  if (process.env.MP_OAUTH_TEST_MODE !== "true" ||
+      process.env.MP_ORDER_RECONCILIATION_ENABLED !== "true") {
+    throw new MercadoPagoOrderError("RECONCILIATION_DISABLED", "La conciliación no está habilitada.");
+  }
+  if (!Number.isSafeInteger(gymId) || gymId <= 0) {
+    throw new MercadoPagoOrderError("INVALID_GYM", "El gimnasio no es válido.");
+  }
+  return processMercadoPagoOrder(mpOrderId, gymId);
 }
