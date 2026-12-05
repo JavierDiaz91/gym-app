@@ -368,6 +368,27 @@ export async function createSaaSMercadoPagoOrder(
         String(locked.idempotency_key)
       );
 
+    // Persist the remote identity before any further HTTP request.
+    const [identified] = await sql`
+      UPDATE public.saas_mp_orders
+      SET mp_order_id = ${mpOrderId},
+          updated_at = NOW()
+      WHERE id = ${localOrderId}::uuid
+        AND status = 'creating'
+        AND creation_lock_id = ${lockId}::uuid
+        AND creation_attempts = 1
+        AND payment_id IS NULL
+        AND (mp_order_id IS NULL OR mp_order_id = ${mpOrderId})
+      RETURNING id
+    `;
+
+    if (!identified) {
+      throw new SaaSMercadoPagoError(
+        "SAAS_ORDER_ID_PERSISTENCE_FAILED",
+        "No se pudo registrar el identificador remoto de la orden."
+      );
+    }
+
     const remote = await getSaaSMercadoPagoOrder(
       config,
       mpOrderId
@@ -415,12 +436,18 @@ export async function createSaaSMercadoPagoOrder(
         ? remote.status_detail
         : null;
 
+    if (!isSaaSOrderAvailableForCheckout(remote)) {
+      throw new SaaSMercadoPagoError(
+        "SAAS_ORDER_NOT_AVAILABLE",
+        "La orden requiere una verificación de su estado."
+      );
+    }
+
     // Save only if this process still owns the lock.
 
     const [saved] = await sql`
       UPDATE public.saas_mp_orders
       SET
-        mp_order_id = ${mpOrderId},
         checkout_url = ${checkoutUrl},
         mp_status = ${remote.status},
         mp_status_detail = ${statusDetail},
@@ -432,7 +459,15 @@ export async function createSaaSMercadoPagoOrder(
       WHERE id = ${localOrderId}::uuid
         AND status = 'creating'
         AND creation_lock_id = ${lockId}::uuid
+        AND mp_order_id = ${mpOrderId}
         AND payment_id IS NULL
+        AND EXISTS (
+          SELECT 1 FROM public.saas_invoices i
+          WHERE i.id = saas_mp_orders.invoice_id
+            AND i.gym_id = saas_mp_orders.gym_id
+            AND i.status IN ('pending', 'overdue')
+            AND i.amount = saas_mp_orders.amount
+        )
       RETURNING id
     `;
 
@@ -440,13 +475,6 @@ export async function createSaaSMercadoPagoOrder(
       throw new SaaSMercadoPagoError(
         "SAAS_ORDER_PERSISTENCE_FAILED",
         "No se pudo confirmar el registro de la orden."
-      );
-    }
-
-    if (!isSaaSOrderAvailableForCheckout(remote)) {
-      throw new SaaSMercadoPagoError(
-        "SAAS_ORDER_NOT_AVAILABLE",
-        "La orden requiere una verificación de su estado."
       );
     }
 
@@ -470,18 +498,25 @@ export async function createSaaSMercadoPagoOrder(
         ? error.code
         : "UNCERTAIN_CREATION";
 
-    await sql`
-      UPDATE public.saas_mp_orders
-      SET
-        status = 'requires_review',
-        creation_lock_id = NULL,
-        creation_lock_until = NULL,
-        last_error_code = ${errorCode},
-        updated_at = NOW()
-      WHERE id = ${localOrderId}::uuid
-        AND status = 'creating'
-        AND creation_lock_id = ${lockId}::uuid
-    `;
+    try {
+      await sql`
+        UPDATE public.saas_mp_orders
+        SET
+          status = 'requires_review',
+          creation_lock_id = NULL,
+          creation_lock_until = NULL,
+          last_error_code = ${errorCode},
+          updated_at = NOW()
+        WHERE id = ${localOrderId}::uuid
+          AND status = 'creating'
+          AND creation_lock_id = ${lockId}::uuid
+      `;
+    } catch {
+      console.error("[SAAS MP ORDER REVIEW UPDATE FAILED]", {
+        localOrderId,
+        errorCode,
+      });
+    }
 
     throw error;
   }
