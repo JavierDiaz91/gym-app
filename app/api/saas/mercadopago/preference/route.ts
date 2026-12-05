@@ -4,9 +4,25 @@ import { sql } from "@/lib/db";
 
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
+import {
+  isSaaSOrdersEnabled,
+} from "@/lib/saas-mercadopago/config";
 
 export async function POST(request: NextRequest) {
   try {
+    if (isSaaSOrdersEnabled()) {
+  return NextResponse.json(
+    {
+      error: "El circuito de pago anterior no está disponible.",
+    },
+    {
+      status: 409,
+      headers: {
+        "Cache-Control": "no-store",
+      },
+    }
+  );
+}
     const session = await getSession();
     if (!session || session.role !== "admin" || session.gymId == null) {
       return NextResponse.json({ error: "No autorizado" }, { status: 401 });
@@ -32,6 +48,19 @@ export async function POST(request: NextRequest) {
       FROM public.saas_invoices i
       JOIN public.gyms g ON g.id = i.gym_id
       WHERE i.id = ${invoiceId} AND i.gym_id = ${session.gymId}
+      AND NOT EXISTS (
+  SELECT 1
+  FROM public.saas_mp_orders o
+  WHERE o.invoice_id = i.id
+    AND o.gym_id = i.gym_id
+    AND o.status IN (
+      'creating',
+      'created',
+      'settling',
+      'requires_review',
+      'processed'
+    )
+)
     `;
     if (!invoice || !["pending", "overdue"].includes(String(invoice.status))) {
       return NextResponse.json({ error: "La cuota no está pendiente de pago" }, { status: 409 });
