@@ -1,0 +1,100 @@
+name: Mercado Pago reconciliation DEV
+
+on:
+  workflow_dispatch:
+  push:
+    branches:
+      - feat/mercadopago-reconciliation-workflow
+    paths:
+      - '.github/workflows/mercadopago-reconciliation.yml'
+
+permissions:
+  contents: read
+
+concurrency:
+  group: kivra-mp-reconciliation-dev
+  cancel-in-progress: false
+
+jobs:
+  reconcile:
+    if: github.ref == 'refs/heads/feat/mercadopago-reconciliation-workflow' || github.ref == 'refs/heads/develop'
+
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+
+    defaults:
+      run:
+        working-directory: service-gym-api
+
+    env:
+      DATABASE_URL: ${{ secrets.KIVRA_DEV_DATABASE_URL }}
+
+      MP_CLIENT_ID: ${{ secrets.KIVRA_DEV_MP_CLIENT_ID }}
+      MP_CLIENT_SECRET: ${{ secrets.KIVRA_DEV_MP_CLIENT_SECRET }}
+      MP_TOKEN_ENCRYPTION_KEY: ${{ secrets.KIVRA_DEV_MP_TOKEN_ENCRYPTION_KEY }}
+
+      MP_OAUTH_TEST_MODE: "true"
+      MP_OAUTH_REQUEST_TEST_TOKEN: "false"
+      MP_OAUTH_ALLOWED_TEST_SELLER_ID: "3437324738"
+
+      MP_AUTO_RECONCILIATION_ENABLED: "true"
+      MP_AUTO_RECONCILIATION_BATCH_SIZE: "20"
+      MP_AUTO_RECONCILIATION_INTERVAL_SECONDS: "900"
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Setup Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: "22"
+          cache: npm
+          cache-dependency-path: service-gym-api/package-lock.json
+
+      - name: Validate DEV configuration
+        run: |
+          node <<'NODE'
+          const required = [
+            "DATABASE_URL",
+            "MP_CLIENT_ID",
+            "MP_CLIENT_SECRET",
+            "MP_TOKEN_ENCRYPTION_KEY"
+          ];
+
+          for (const name of required) {
+            if (!process.env[name]?.trim()) {
+              throw new Error(`Missing configuration: ${name}`);
+            }
+          }
+
+          const database = new URL(process.env.DATABASE_URL);
+
+          if (
+            database.hostname !==
+            "ep-cold-night-ahc1wyc1-pooler.c-3.us-east-1.aws.neon.tech"
+          ) {
+            throw new Error("Database is not the authorized DEV database");
+          }
+
+          if (process.env.MP_CLIENT_ID !== "3111948319490932") {
+            throw new Error("Unauthorized Mercado Pago application");
+          }
+
+          if (!/^[a-fA-F0-9]{64}$/.test(
+            process.env.MP_TOKEN_ENCRYPTION_KEY
+          )) {
+            throw new Error("Invalid token encryption key");
+          }
+
+          console.log("DEV configuration validated");
+          NODE
+
+      - name: Install dependencies
+        run: npm ci --include=dev
+
+      - name: Build API
+        run: npm run build
+
+      - name: Reconcile Mercado Pago orders
+        run: npm run reconcile:mp
