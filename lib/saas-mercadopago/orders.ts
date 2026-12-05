@@ -200,6 +200,13 @@ export async function createSaaSMercadoPagoOrder(
     }
 
     const [reusable] = await sql`
+      WITH locked_invoice AS MATERIALIZED (
+        SELECT id, gym_id, status, amount
+        FROM public.saas_invoices
+        WHERE id = ${invoiceId}::integer
+          AND gym_id = ${gymId}::integer
+        FOR UPDATE
+      )
       UPDATE public.saas_mp_orders o
       SET
         mp_status = ${String(remote.status)},
@@ -209,20 +216,19 @@ export async function createSaaSMercadoPagoOrder(
             : null
         },
         updated_at = NOW()
-      WHERE o.id = ${localOrderId}::uuid
+      FROM locked_invoice i
+      WHERE o.invoice_id = i.id
+        AND o.gym_id = i.gym_id
+        AND o.id = ${localOrderId}::uuid
+        AND o.mp_order_id = ${mpOrderId}
+        AND i.status IN ('pending', 'overdue')
+        AND i.amount = o.amount
         AND o.status = 'created'
+        AND (o.creation_lock_until IS NULL OR o.creation_lock_until <= NOW())
         AND o.payment_id IS NULL
         AND (
           o.mp_status IS DISTINCT FROM 'action_required'
           OR ${String(remote.status)} = 'action_required'
-        )
-        AND EXISTS (
-          SELECT 1
-          FROM public.saas_invoices i
-          WHERE i.id = o.invoice_id
-            AND i.gym_id = o.gym_id
-            AND i.status IN ('pending', 'overdue')
-            AND i.amount = o.amount
         )
       RETURNING o.id
     `;
@@ -292,7 +298,14 @@ export async function createSaaSMercadoPagoOrder(
   const lockId = randomUUID();
 
   const [locked] = await sql`
-    UPDATE public.saas_mp_orders
+    WITH locked_invoice AS MATERIALIZED (
+      SELECT id, gym_id, status, amount
+      FROM public.saas_invoices
+      WHERE id = ${invoiceId}::integer
+        AND gym_id = ${gymId}::integer
+      FOR UPDATE
+    )
+    UPDATE public.saas_mp_orders o
     SET
       request_payload = COALESCE(
         request_payload,
@@ -304,8 +317,13 @@ export async function createSaaSMercadoPagoOrder(
       creation_attempts = creation_attempts + 1,
       last_attempt_at = NOW(),
       updated_at = NOW()
-    WHERE id = ${localOrderId}::uuid
-      AND status = 'creating'
+    FROM locked_invoice i
+    WHERE o.invoice_id = i.id
+      AND o.gym_id = i.gym_id
+      AND o.id = ${localOrderId}::uuid
+      AND i.status IN ('pending', 'overdue')
+      AND i.amount = o.amount
+      AND o.status = 'creating'
       AND creation_attempts = 0
       AND creation_lock_id IS NULL
       AND mp_order_id IS NULL
@@ -315,20 +333,30 @@ export async function createSaaSMercadoPagoOrder(
         OR request_payload =
           ${JSON.stringify(payload)}::jsonb
       )
-    RETURNING *
+    RETURNING o.*
   `;
 
   if (!locked) {
     await sql`
-      UPDATE public.saas_mp_orders
+      WITH locked_invoice AS MATERIALIZED (
+        SELECT id, gym_id, status, amount
+        FROM public.saas_invoices
+        WHERE id = ${invoiceId}::integer
+          AND gym_id = ${gymId}::integer
+        FOR UPDATE
+      )
+      UPDATE public.saas_mp_orders o
       SET
         status = 'requires_review',
         last_error_code = 'UNCERTAIN_CREATION',
         creation_lock_id = NULL,
         creation_lock_until = NULL,
         updated_at = NOW()
-      WHERE id = ${localOrderId}::uuid
-        AND status = 'creating'
+      FROM locked_invoice i
+      WHERE o.invoice_id = i.id
+        AND o.gym_id = i.gym_id
+        AND o.id = ${localOrderId}::uuid
+        AND o.status = 'creating'
         AND creation_attempts > 0
         AND (
           creation_lock_until IS NULL
@@ -370,16 +398,26 @@ export async function createSaaSMercadoPagoOrder(
 
     // Persist the remote identity before any further HTTP request.
     const [identified] = await sql`
-      UPDATE public.saas_mp_orders
+      WITH locked_invoice AS MATERIALIZED (
+        SELECT id, gym_id, status, amount
+        FROM public.saas_invoices
+        WHERE id = ${invoiceId}::integer
+          AND gym_id = ${gymId}::integer
+        FOR UPDATE
+      )
+      UPDATE public.saas_mp_orders o
       SET mp_order_id = ${mpOrderId},
           updated_at = NOW()
-      WHERE id = ${localOrderId}::uuid
-        AND status = 'creating'
+      FROM locked_invoice i
+      WHERE o.invoice_id = i.id
+        AND o.gym_id = i.gym_id
+        AND o.id = ${localOrderId}::uuid
+        AND o.status = 'creating'
         AND creation_lock_id = ${lockId}::uuid
         AND creation_attempts = 1
         AND payment_id IS NULL
         AND (mp_order_id IS NULL OR mp_order_id = ${mpOrderId})
-      RETURNING id
+      RETURNING o.id
     `;
 
     if (!identified) {
@@ -446,7 +484,14 @@ export async function createSaaSMercadoPagoOrder(
     // Save only if this process still owns the lock.
 
     const [saved] = await sql`
-      UPDATE public.saas_mp_orders
+      WITH locked_invoice AS MATERIALIZED (
+        SELECT id, gym_id, status, amount
+        FROM public.saas_invoices
+        WHERE id = ${invoiceId}::integer
+          AND gym_id = ${gymId}::integer
+        FOR UPDATE
+      )
+      UPDATE public.saas_mp_orders o
       SET
         checkout_url = ${checkoutUrl},
         mp_status = ${remote.status},
@@ -456,19 +501,19 @@ export async function createSaaSMercadoPagoOrder(
         creation_lock_until = NULL,
         last_error_code = NULL,
         updated_at = NOW()
-      WHERE id = ${localOrderId}::uuid
-        AND status = 'creating'
+      FROM locked_invoice i
+      WHERE o.invoice_id = i.id
+        AND o.gym_id = i.gym_id
+        AND o.id = ${localOrderId}::uuid
+        AND o.mp_order_id = ${mpOrderId}
+        AND i.status IN ('pending', 'overdue')
+        AND i.amount = o.amount
+        AND o.status = 'creating'
         AND creation_lock_id = ${lockId}::uuid
+        AND o.creation_lock_until > NOW()
         AND mp_order_id = ${mpOrderId}
         AND payment_id IS NULL
-        AND EXISTS (
-          SELECT 1 FROM public.saas_invoices i
-          WHERE i.id = saas_mp_orders.invoice_id
-            AND i.gym_id = saas_mp_orders.gym_id
-            AND i.status IN ('pending', 'overdue')
-            AND i.amount = saas_mp_orders.amount
-        )
-      RETURNING id
+      RETURNING o.id
     `;
 
     if (!saved) {
@@ -500,15 +545,25 @@ export async function createSaaSMercadoPagoOrder(
 
     try {
       await sql`
-        UPDATE public.saas_mp_orders
+        WITH locked_invoice AS MATERIALIZED (
+          SELECT id, gym_id, status, amount
+          FROM public.saas_invoices
+          WHERE id = ${invoiceId}::integer
+            AND gym_id = ${gymId}::integer
+          FOR UPDATE
+        )
+        UPDATE public.saas_mp_orders o
         SET
           status = 'requires_review',
           creation_lock_id = NULL,
           creation_lock_until = NULL,
           last_error_code = ${errorCode},
           updated_at = NOW()
-        WHERE id = ${localOrderId}::uuid
-          AND status = 'creating'
+        FROM locked_invoice i
+        WHERE o.invoice_id = i.id
+          AND o.gym_id = i.gym_id
+          AND o.id = ${localOrderId}::uuid
+          AND o.status = 'creating'
           AND creation_lock_id = ${lockId}::uuid
       `;
     } catch {
