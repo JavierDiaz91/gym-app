@@ -14,6 +14,12 @@ import { Dialog, DialogContent, DialogHeader, DialogTitle, DialogDescription, Di
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
+import {
+  getSaaSPaymentMethodLabel,
+  getSaaSPaymentReferenceLabel,
+  type SaaSPaymentMethod,
+} from "@/lib/saas-payment-methods";
+import Link from "next/link";
 
 type SubscriptionRow = {
   id: number;
@@ -42,6 +48,8 @@ type InvoiceRow = {
   due_date: string | null;
   paid_at: string | null;
   created_at: string;
+  payment_method: SaaSPaymentMethod | null;
+  payment_reference: string | null;
 };
 
 function formatMoney(value: number | string | null | undefined) {
@@ -101,9 +109,22 @@ export default function SaaSBillingClient({
   const [invoiceQuery, setInvoiceQuery] = useState("");
   const [invoiceStatus, setInvoiceStatus] = useState("all");
   const [invoicePage, setInvoicePage] = useState(0);
+  const invoicesPerPage = 5;
   const filteredSubscriptions = subscriptions.filter(s => `${s.gym_name} ${s.gym_slug} ${s.plan_name}`.toLowerCase().includes(subscriptionQuery.trim().toLowerCase()));
   const filteredInvoices = invoices.filter(i => (invoiceStatus === "all" || i.status === invoiceStatus) && `${i.id} ${i.gym_name} ${i.plan_name ?? ""}`.toLowerCase().includes(invoiceQuery.trim().toLowerCase()));
-  const page = Math.min(invoicePage, Math.max(0, Math.ceil(filteredInvoices.length / 10) - 1));
+  const totalPages = Math.max(
+  1,
+  Math.ceil(filteredInvoices.length / invoicesPerPage)
+);
+
+const page = Math.min(invoicePage, totalPages - 1);
+
+const startIndex = page * invoicesPerPage;
+
+const endIndex = Math.min(
+  startIndex + invoicesPerPage,
+  filteredInvoices.length
+);
 
   const totalPending = useMemo(
     () =>
@@ -339,7 +360,7 @@ export default function SaaSBillingClient({
                   </tr>
                 </thead>
                 <tbody className="divide-y divide-border">
-                  {filteredInvoices.slice(page*10,page*10+10).map((invoice) => (
+                  {filteredInvoices.slice(startIndex, endIndex).map((invoice) => (
                     <tr key={invoice.id}>
                       <td className="py-3 font-medium">#{invoice.id}</td>
                       <td className="py-3">{invoice.gym_name}</td>
@@ -350,8 +371,31 @@ export default function SaaSBillingClient({
                       <td className="py-3 font-semibold">{formatMoney(invoice.amount)}</td>
                       <td className="py-3">{formatDate(invoice.due_date)}</td>
                       <td className="py-3">
-                        <StatusBadge status={invoice.status} />
-                      </td>
+  <div className="space-y-1">
+    <StatusBadge status={invoice.status} />
+
+    {invoice.status === "paid" && (
+      <div className="space-y-0.5">
+        <p className="text-xs font-medium text-foreground">
+          {getSaaSPaymentMethodLabel(invoice.payment_method)}
+        </p>
+
+        {invoice.payment_reference && (
+          <p
+            className="max-w-[180px] truncate text-xs text-muted-foreground"
+            title={
+              getSaaSPaymentReferenceLabel(invoice.payment_method) +
+              ": " +
+              invoice.payment_reference
+            }
+          >
+            {invoice.payment_reference}
+          </p>
+        )}
+      </div>
+    )}
+  </div>
+</td>
                       <td className="py-3 text-right">
                         {(invoice.status === "pending" || invoice.status === "overdue") && (
                           <Button
@@ -364,10 +408,29 @@ export default function SaaSBillingClient({
                           </Button>
                         )}
                         {invoice.status === "paid" && (
-                          <span className="text-xs text-muted-foreground">
-                            {invoice.paid_at ? "Pagada " + new Date(invoice.paid_at).toLocaleDateString("es-AR", {timeZone:"America/Argentina/Buenos_Aires"}) : "Pagada"}
-                          </span>
-                        )}
+  <div className="flex flex-col items-end gap-2">
+    <span className="text-xs text-muted-foreground">
+      {invoice.paid_at
+        ? "Pagada " +
+          new Date(invoice.paid_at).toLocaleDateString("es-AR", {
+            timeZone: "America/Argentina/Buenos_Aires",
+          })
+        : "Pagada"}
+    </span>
+
+    <Button asChild size="sm" variant="outline">
+      <Link
+        href={`/admin/mi-suscripcion/comprobante/${invoice.id}`}
+        target="_blank"
+        rel="noopener noreferrer"
+        className="text-primary"
+      >
+        <Receipt className="mr-2 h-4 w-4" />
+        Ver recibo
+      </Link>
+    </Button>
+  </div>
+)}
                       </td>
                     </tr>
                   ))}
@@ -375,7 +438,37 @@ export default function SaaSBillingClient({
               </table>
             </div>
           )}
-          <div className="mt-3 flex flex-wrap items-center justify-between gap-2 text-xs text-muted-foreground"><span>{filteredInvoices.length} facturas</span><div className="flex items-center gap-2"><Button size="sm" variant="outline" disabled={page===0} onClick={()=>setInvoicePage(page-1)}>Anterior</Button><span>{page+1} / {Math.max(1,Math.ceil(filteredInvoices.length/10))}</span><Button size="sm" variant="outline" disabled={(page+1)*10>=filteredInvoices.length} onClick={()=>setInvoicePage(page+1)}>Siguiente</Button></div></div>
+          <div className="mt-4 flex flex-wrap items-center justify-between gap-3 border-t border-border pt-4 text-xs text-muted-foreground">
+  <span>
+    {filteredInvoices.length === 0
+      ? "No hay facturas para mostrar"
+      : `Mostrando ${startIndex + 1}–${endIndex} de ${filteredInvoices.length} facturas`}
+  </span>
+
+  <div className="flex items-center gap-2">
+    <Button
+      size="sm"
+      variant="outline"
+      disabled={page === 0}
+      onClick={() => setInvoicePage(page - 1)}
+    >
+      Anterior
+    </Button>
+
+    <span className="min-w-[40px] text-center tabular-nums">
+      {page + 1} / {totalPages}
+    </span>
+
+    <Button
+      size="sm"
+      variant="outline"
+      disabled={page + 1 >= totalPages}
+      onClick={() => setInvoicePage(page + 1)}
+    >
+      Siguiente
+    </Button>
+  </div>
+</div>
         </CardContent>
       </Card>
       <Dialog open={cashInvoice !== null} onOpenChange={(open) => {

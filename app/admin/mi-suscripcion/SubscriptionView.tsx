@@ -9,7 +9,13 @@ import { sql } from "@/lib/db";
 const money = (v: unknown) => Number(v).toLocaleString("es-AR", { style: "currency", currency: "ARS" });
 const date = (v: unknown) => v ? new Date(String(v)).toLocaleDateString("es-AR", { timeZone: "UTC" }) : "—";
 
-export async function SubscriptionView({ view = "summary" }: { view?: "summary" | "pending" | "bank" | "history" }) {
+export async function SubscriptionView({
+  view = "summary",
+  page = 1,
+}: {
+  view?: "summary" | "pending" | "bank" | "history";
+  page?: number;
+}) {
   const session = await getSession();
   if (!session) redirect("/login");
   if (session.role !== "admin" || !session.gymId) redirect("/admin");
@@ -21,12 +27,130 @@ export async function SubscriptionView({ view = "summary" }: { view?: "summary" 
     FROM gym_saas_subscriptions s JOIN saas_plans p ON p.id = s.plan_id
     WHERE s.gym_id = ${session.gymId} LIMIT 1
   `;
-  const invoices = await sql`
-    SELECT id, period_start, period_end, amount, status, due_date, paid_at,
-    EXISTS (SELECT 1 FROM public.saas_transfer_submissions t WHERE t.invoice_id = saas_invoices.id AND t.gym_id = saas_invoices.gym_id AND t.status = 'under_review') AS transfer_pending
-    FROM saas_invoices WHERE gym_id = ${session.gymId}
-    ORDER BY created_at DESC LIMIT 100
+    const PAGE_SIZE = 5;
+
+  const [counts] = await sql`
+    SELECT
+      COUNT(*) FILTER (
+        WHERE status NOT IN ('pending', 'overdue')
+      )::integer AS history_count,
+      COUNT(*) FILTER (
+        WHERE status = 'paid'
+      )::integer AS paid_count
+    FROM public.saas_invoices
+    WHERE gym_id = ${session.gymId}
   `;
+
+  const historyCount = Number(counts?.history_count ?? 0);
+  const paidCount = Number(counts?.paid_count ?? 0);
+
+  const totalPages = Math.max(
+    1,
+    Math.ceil(historyCount / PAGE_SIZE)
+  );
+
+  const currentPage = Math.min(
+    totalPages,
+    Number.isSafeInteger(page) && page > 0 ? page : 1
+  );
+
+  const offset = (currentPage - 1) * PAGE_SIZE;
+
+  const invoices = await sql`
+    SELECT
+      i.id,
+      i.period_start,
+      i.period_end,
+      i.amount,
+      i.status,
+      i.due_date,
+      i.paid_at,
+      EXISTS (
+        SELECT 1
+        FROM public.saas_transfer_submissions t
+        WHERE t.invoice_id = i.id
+          AND t.gym_id = i.gym_id
+          AND t.status = 'under_review'
+      ) AS transfer_pending
+    FROM public.saas_invoices i
+    WHERE i.gym_id = ${session.gymId}
+      AND i.status IN ('pending', 'overdue')
+    ORDER BY i.created_at DESC, i.id DESC
+  `;
+
+  const historyInvoices = view === "history"
+    ? await sql`
+        SELECT
+          i.id,
+          i.period_start,
+          i.period_end,
+          i.amount,
+          i.status,
+          i.due_date,
+          i.paid_at,
+          FALSE AS transfer_pending,
+          CASE
+            WHEN (
+              SELECT COUNT(*)
+              FROM (
+                SELECT 1
+                FROM public.saas_cash_payments c
+                WHERE c.invoice_id = i.id
+                  AND c.gym_id = i.gym_id
+
+                UNION ALL
+
+                SELECT 1
+                FROM public.saas_mp_payments m
+                WHERE m.invoice_id = i.id
+                  AND m.gym_id = i.gym_id
+                  AND m.provider_status = 'approved'
+
+                UNION ALL
+
+                SELECT 1
+                FROM public.saas_transfer_submissions t
+                WHERE t.invoice_id = i.id
+                  AND t.gym_id = i.gym_id
+                  AND t.status = 'approved'
+              ) AS registered
+            ) > 1 THEN 'conflict'
+
+            WHEN EXISTS (
+              SELECT 1
+              FROM public.saas_cash_payments c
+              WHERE c.invoice_id = i.id
+                AND c.gym_id = i.gym_id
+            ) THEN 'cash'
+
+            WHEN EXISTS (
+              SELECT 1
+              FROM public.saas_mp_payments m
+              WHERE m.invoice_id = i.id
+                AND m.gym_id = i.gym_id
+                AND m.provider_status = 'approved'
+            ) THEN 'mercadopago'
+
+            WHEN EXISTS (
+              SELECT 1
+              FROM public.saas_transfer_submissions t
+              WHERE t.invoice_id = i.id
+                AND t.gym_id = i.gym_id
+                AND t.status = 'approved'
+            ) THEN 'bank_transfer'
+
+            ELSE NULL
+          END AS payment_method
+        FROM public.saas_invoices i
+        WHERE i.gym_id = ${session.gymId}
+          AND i.status NOT IN ('pending', 'overdue')
+        ORDER BY
+          COALESCE(i.paid_at, i.created_at) DESC,
+          i.id DESC
+        LIMIT ${PAGE_SIZE}
+        OFFSET ${offset}
+      `
+    : [];
 
   const [bank] = await sql`SELECT bank_name,bank_account_holder,bank_cbu,bank_alias,mp_payments_enabled,bank_transfers_enabled FROM public.saas_settings WHERE id=1`;
   const mpEnabled = bank?.mp_payments_enabled === true && process.env.KIVRA_SAAS_TEST_CHECKOUT_ENABLED === "true";
@@ -34,7 +158,18 @@ export async function SubscriptionView({ view = "summary" }: { view?: "summary" 
   const open = invoices.filter(i => ["pending", "overdue"].includes(i.status));
   const total = open.reduce((sum, i) => sum + Number(i.amount), 0);
   const statusLabels: Record<string, string> = { active: "Activa", pending: "Pendiente", overdue: "Vencida", cancelled: "Cancelada", suspended: "Suspendida", trial: "En prueba", expired: "Vencida" };
-  const visibleInvoices = view === "pending" ? open : view === "history" ? invoices.filter(i => !["pending","overdue"].includes(i.status)) : invoices;
+    const visibleInvoices =
+    view === "history" ? historyInvoices : open;
+
+  const visibleCount =
+    view === "history" ? historyCount : open.length;
+
+  const paymentLabels: Record<string, string> = {
+    cash: "Efectivo",
+    mercadopago: "Mercado Pago",
+    bank_transfer: "Transferencia bancaria",
+    conflict: "Pendiente de verificación",
+  };
   return <div className="mx-auto max-w-7xl space-y-6 pb-8">
     <header className="border-b border-border pb-5">
       <p className="text-xs font-semibold uppercase tracking-[0.2em] text-primary">Kivra SaaS / Facturación</p>
@@ -68,9 +203,9 @@ export async function SubscriptionView({ view = "summary" }: { view?: "summary" 
     </section>}
     {view === "bank" && !bankEnabled && <p className="rounded-xl border border-border p-5 text-muted-foreground">Las transferencias bancarias no están disponibles.</p>}
     {!mpEnabled && !bankEnabled && open.length > 0 && <p className="rounded-xl border border-border p-4 text-sm text-muted-foreground">No hay medios de pago disponibles por el momento. Contactá a Kivra.</p>}
-    {view === "summary" && <section className="grid gap-4 sm:grid-cols-3">{[["Facturas pendientes",String(open.length),"pendientes"],["Datos bancarios",bankEnabled ? "Disponible" : "No disponible","datos-bancarios"],["Historial y recibos",String(invoices.filter(i=>i.status==="paid").length)+" pagos confirmados","historial"]].map(([label,value,slug])=><Link key={slug} href={`/admin/mi-suscripcion/${slug}`} className="rounded-xl border border-border bg-card p-5 hover:border-primary/50"><p className="text-sm font-semibold">{label}</p><p className="mt-2 text-lg font-bold">{value}</p><p className="mt-3 text-xs text-primary">Consultar →</p></Link>)}</section>}
+    {view === "summary" && <section className="grid gap-4 sm:grid-cols-3">{[["Facturas pendientes",String(open.length),"pendientes"],["Datos bancarios",bankEnabled ? "Disponible" : "No disponible","datos-bancarios"],["Historial y recibos",String(paidCount)+" pagos confirmados","historial"]].map(([label,value,slug])=><Link key={slug} href={`/admin/mi-suscripcion/${slug}`} className="rounded-xl border border-border bg-card p-5 hover:border-primary/50"><p className="text-sm font-semibold">{label}</p><p className="mt-2 text-lg font-bold">{value}</p><p className="mt-3 text-xs text-primary">Consultar →</p></Link>)}</section>}
     {(view === "pending" || view === "history") && <section id="comprobantes" className="scroll-mt-6 rounded-2xl border border-border bg-card p-4 sm:p-5">
-      <div className="flex flex-wrap items-center justify-between gap-2"><h2 className="text-lg font-semibold">Comprobantes e historial de cobros</h2><span className="text-xs text-muted-foreground">{visibleInvoices.length} registros</span></div>
+      <div className="flex flex-wrap items-center justify-between gap-2"><h2 className="text-lg font-semibold">Comprobantes e historial de cobros</h2><span className="text-xs text-muted-foreground">{visibleCount} registros</span></div>
       <p className="mt-1 text-sm text-muted-foreground">Consultá tus pagos y descargá los recibos comerciales. No son facturas fiscales.</p>
       {visibleInvoices.length === 0 ? <p className="mt-5 rounded-xl border border-dashed border-border p-5 text-sm text-muted-foreground">Todavía no hay comprobantes disponibles.</p> : <div className="mt-5 space-y-3">
       {[...visibleInvoices].sort((a,b)=>Number(["pending","overdue"].includes(b.status))-Number(["pending","overdue"].includes(a.status))).map(i => {
@@ -83,6 +218,15 @@ export async function SubscriptionView({ view = "summary" }: { view?: "summary" 
             <div><div className="flex flex-wrap items-center gap-2"><p className="font-semibold">KIV-{String(i.id).padStart(6,"0")}</p><span className={`rounded-full border px-2.5 py-0.5 text-xs font-medium ${tone}`}>{label}</span></div>
               <p className="mt-2 text-xs text-muted-foreground">{i.period_start && i.period_end ? `Período: ${date(i.period_start)} – ${date(i.period_end)}` : "Sin período asociado"}</p>
               {i.status === "paid" && i.paid_at && <p className="mt-1 text-xs text-muted-foreground">Pagado el {date(i.paid_at)}</p>}
+              {i.status === "paid" && (
+  <p className="mt-1 text-xs text-muted-foreground">
+    Medio de pago:{" "}
+    <span className="font-medium text-foreground">
+      {paymentLabels[String(i.payment_method ?? "")] ??
+        "Sin identificar"}
+    </span>
+  </p>
+)}
               {payable && i.due_date && <p className="mt-1 text-xs text-muted-foreground">Vencimiento: {date(i.due_date)}</p>}
             </div>
             <p className="text-xl font-bold tabular-nums sm:text-right">{money(i.amount)}</p>
@@ -95,6 +239,50 @@ export async function SubscriptionView({ view = "summary" }: { view?: "summary" 
           </div>}
         </article>;
       })}</div>}
+      {view === "history" && historyCount > 0 && (
+  <nav
+    aria-label="Paginación del historial"
+    className="mt-5 flex flex-col gap-3 border-t border-border pt-4 sm:flex-row sm:items-center sm:justify-between"
+  >
+    <p className="text-xs text-muted-foreground">
+      Mostrando {offset + 1}–
+      {Math.min(offset + PAGE_SIZE, historyCount)} de{" "}
+      {historyCount} registros
+    </p>
+
+    <div className="flex items-center justify-between gap-3">
+      {currentPage > 1 ? (
+        <Link
+          href={`/admin/mi-suscripcion/historial?page=${currentPage - 1}`}
+          className="rounded-lg border border-border px-3 py-2 text-sm font-medium hover:bg-muted"
+        >
+          Anterior
+        </Link>
+      ) : (
+        <span className="rounded-lg border border-border px-3 py-2 text-sm opacity-40">
+          Anterior
+        </span>
+      )}
+
+      <span className="text-xs text-muted-foreground">
+        {currentPage} / {totalPages}
+      </span>
+
+      {currentPage < totalPages ? (
+        <Link
+          href={`/admin/mi-suscripcion/historial?page=${currentPage + 1}`}
+          className="rounded-lg border border-border px-3 py-2 text-sm font-medium hover:bg-muted"
+        >
+          Siguiente
+        </Link>
+      ) : (
+        <span className="rounded-lg border border-border px-3 py-2 text-sm opacity-40">
+          Siguiente
+        </span>
+      )}
+    </div>
+  </nav>
+)}
       <p className="mt-4 text-xs text-muted-foreground">Los recibos están disponibles únicamente para pagos confirmados.</p>
     </section>}
   </div>;

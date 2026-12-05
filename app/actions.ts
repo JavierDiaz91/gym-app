@@ -3787,11 +3787,18 @@ export async function getSaaSBillingOverviewAction() {
           i.due_date,
           i.paid_at,
           i.external_reference,
-          i.created_at
+          i.created_at,
+          pd.payment_method,
+          pd.payment_reference
         FROM saas_invoices i
         JOIN gyms g ON g.id = i.gym_id
-        LEFT JOIN gym_saas_subscriptions gss ON gss.id = i.subscription_id
-        LEFT JOIN saas_plans sp ON sp.id = gss.plan_id
+        LEFT JOIN gym_saas_subscriptions gss
+          ON gss.id = i.subscription_id
+        LEFT JOIN saas_plans sp
+          ON sp.id = gss.plan_id
+        LEFT JOIN public.saas_invoice_payment_details pd
+          ON pd.invoice_id = i.id
+          AND pd.gym_id = i.gym_id
         ORDER BY i.created_at DESC
       `,
     ]);
@@ -3799,6 +3806,7 @@ export async function getSaaSBillingOverviewAction() {
     return { success: true, subscriptions, invoices };
   } catch (error) {
     console.error("Error al cargar facturación SaaS:", error);
+
     return {
       success: false,
       subscriptions: [],
