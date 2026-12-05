@@ -12,13 +12,26 @@ const date = (v: unknown) => v ? new Date(String(v)).toLocaleDateString("es-AR",
 export async function SubscriptionView({
   view = "summary",
   page = 1,
+  mpOrder,
 }: {
   view?: "summary" | "pending" | "bank" | "history";
   page?: number;
+  mpOrder?: string;
 }) {
   const session = await getSession();
   if (!session) redirect("/login");
   if (session.role !== "admin" || !session.gymId) redirect("/admin");
+
+  const [returnedOrder] = typeof mpOrder === "string" &&
+    /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(mpOrder)
+    ? await sql`
+        SELECT o.status, i.status AS invoice_status, i.id AS invoice_id
+        FROM public.saas_mp_orders o
+        JOIN public.saas_invoices i ON i.id = o.invoice_id AND i.gym_id = o.gym_id
+        WHERE o.id = ${mpOrder}::uuid AND o.gym_id = ${session.gymId}
+        LIMIT 1
+      `
+    : [];
 
   const [gym] = await sql`SELECT name FROM gyms WHERE id = ${session.gymId} LIMIT 1`;
   const [subscription] = await sql`
@@ -71,8 +84,16 @@ export async function SubscriptionView({
         WHERE t.invoice_id = i.id
           AND t.gym_id = i.gym_id
           AND t.status = 'under_review'
-      ) AS transfer_pending
+      ) AS transfer_pending,
+      o.status AS order_status,
+      o.mp_status AS order_mp_status,
+      o.mp_status_detail AS order_mp_status_detail,
+      (o.checkout_url IS NOT NULL AND o.mp_order_id IS NOT NULL) AS order_has_checkout,
+      (o.creation_lock_until > NOW()) AS order_locked
     FROM public.saas_invoices i
+    LEFT JOIN public.saas_mp_orders o
+      ON o.invoice_id = i.id AND o.gym_id = i.gym_id
+      AND o.status IN ('creating', 'created', 'settling', 'requires_review', 'processed')
     WHERE i.gym_id = ${session.gymId}
       AND i.status IN ('pending', 'overdue')
     ORDER BY i.created_at DESC, i.id DESC
@@ -89,6 +110,11 @@ export async function SubscriptionView({
           i.due_date,
           i.paid_at,
           FALSE AS transfer_pending,
+          NULL::text AS order_status,
+          NULL::text AS order_mp_status,
+          NULL::text AS order_mp_status_detail,
+          FALSE AS order_has_checkout,
+          FALSE AS order_locked,
           CASE
             WHEN (
               SELECT COUNT(*)
@@ -153,7 +179,11 @@ export async function SubscriptionView({
     : [];
 
   const [bank] = await sql`SELECT bank_name,bank_account_holder,bank_cbu,bank_alias,mp_payments_enabled,bank_transfers_enabled FROM public.saas_settings WHERE id=1`;
-  const mpEnabled = bank?.mp_payments_enabled === true && process.env.KIVRA_SAAS_TEST_CHECKOUT_ENABLED === "true";
+  const ordersEnabled = process.env.KIVRA_SAAS_ORDERS_ENABLED === "true";
+  const mpEnabled = bank?.mp_payments_enabled === true &&
+    (ordersEnabled
+      ? process.env.KIVRA_SAAS_ORDERS_TEST_MODE === "true"
+      : process.env.KIVRA_SAAS_TEST_CHECKOUT_ENABLED === "true");
   const bankEnabled = bank?.bank_transfers_enabled === true && Boolean(bank.bank_account_holder && (bank.bank_cbu || bank.bank_alias));
   const open = invoices.filter(i => ["pending", "overdue"].includes(i.status));
   const total = open.reduce((sum, i) => sum + Number(i.amount), 0);
@@ -176,6 +206,11 @@ export async function SubscriptionView({
       <h1 className="mt-2 text-2xl font-bold tracking-tight sm:text-3xl">{view === "pending" ? "Facturas pendientes" : view === "bank" ? "Datos bancarios" : view === "history" ? "Historial y recibos" : "Mi suscripción Kivra"}</h1>
       <p className="mt-1 text-sm text-muted-foreground">Administrá el plan, los pagos y los recibos de {gym?.name || "tu gimnasio"}.</p>
     </header>
+    {returnedOrder && <section role="status" className="rounded-xl border border-border bg-card p-4">
+      <p className="font-semibold">{returnedOrder.status === "processed" && returnedOrder.invoice_status === "paid" ? "Pago acreditado" : "Estado de tu operación"}</p>
+      <p className="mt-1 text-sm text-muted-foreground">{returnedOrder.status === "processed" && returnedOrder.invoice_status === "paid" ? "Tu pago fue confirmado. Ya podés consultar el recibo." : "El retorno de Mercado Pago no confirma la acreditación. Consultá el estado de la factura antes de realizar otro pago."}</p>
+      <Link className="mt-3 inline-block text-sm font-semibold text-primary hover:underline" href={returnedOrder.status === "processed" && returnedOrder.invoice_status === "paid" ? `/admin/mi-suscripcion/comprobante/${returnedOrder.invoice_id}` : "/admin/mi-suscripcion/pendientes"}>Consultar {returnedOrder.status === "processed" && returnedOrder.invoice_status === "paid" ? "recibo" : "factura"} →</Link>
+    </section>}
     {view === "summary" && <section className="grid gap-4 lg:grid-cols-3">
       <div className="rounded-2xl border border-primary/25 bg-card p-5 lg:col-span-2">
         <div className="flex flex-wrap items-center justify-between gap-3">
@@ -211,7 +246,14 @@ export async function SubscriptionView({
       {[...visibleInvoices].sort((a,b)=>Number(["pending","overdue"].includes(b.status))-Number(["pending","overdue"].includes(a.status))).map(i => {
         const payable = ["pending","overdue"].includes(i.status);
         const reviewing = payable && i.transfer_pending;
-        const label = i.status === "paid" ? "Pagado" : reviewing ? "En revisión" : i.status === "overdue" ? "Vencido" : i.status === "cancelled" ? "Cancelado" : "Pendiente";
+        const hasOrder = payable && Boolean(i.order_status);
+        const canResume = hasOrder && ordersEnabled && i.order_status === "created" &&
+          i.order_has_checkout === true && i.order_locked !== true &&
+          (i.order_mp_status === "created" ||
+            (i.order_mp_status === "action_required" && i.order_mp_status_detail === "waiting_retry"));
+        const label = i.status === "paid" ? "Pagado" : reviewing ? "En revisión" :
+          hasOrder ? (canResume ? "Pago iniciado" : "En verificación") :
+          i.status === "overdue" ? "Vencido" : i.status === "cancelled" ? "Cancelado" : "Pendiente";
         const tone = i.status === "paid" ? "border-emerald-500/30 bg-emerald-500/10 text-emerald-600 dark:text-emerald-400" : payable ? "border-amber-500/30 bg-amber-500/10 text-amber-700 dark:text-amber-400" : "border-border text-muted-foreground";
         return <article key={i.id} className="rounded-xl border border-border bg-background/30 p-4">
           <div className="grid gap-4 sm:grid-cols-[1fr_auto] sm:items-start">
@@ -232,9 +274,10 @@ export async function SubscriptionView({
             <p className="text-xl font-bold tabular-nums sm:text-right">{money(i.amount)}</p>
           </div>
           {reviewing && <p className="mt-3 rounded-lg bg-amber-500/10 p-3 text-xs text-amber-700 dark:text-amber-400">Recibimos tu comprobante. Kivra verificará la acreditación bancaria.</p>}
+          {hasOrder && <p className="mt-3 rounded-lg bg-muted p-3 text-xs text-muted-foreground">{canResume && mpEnabled ? "Ya existe una orden de Mercado Pago. Podés continuar el mismo checkout." : "Existe una operación asociada a esta factura. Consultá su estado antes de realizar otro pago."}</p>}
           {i.status !== "cancelled" && <div className="mt-4 flex flex-wrap items-center gap-3 border-t border-border pt-3">
-            {mpEnabled && payable && !reviewing && <SaaSCheckoutButton invoiceId={Number(i.id)} />}
-            {bankEnabled && payable && !reviewing && <TransferButton invoiceId={Number(i.id)} amount={money(i.amount)} />}
+            {mpEnabled && payable && !reviewing && (!hasOrder || canResume) && <SaaSCheckoutButton invoiceId={Number(i.id)} resume={canResume} />}
+            {bankEnabled && payable && !reviewing && !hasOrder && <TransferButton invoiceId={Number(i.id)} amount={money(i.amount)} />}
             <Link className="inline-flex rounded-lg border border-border px-3 py-2 text-sm font-semibold text-primary hover:bg-primary/10 sm:ml-auto" href={`/admin/mi-suscripcion/comprobante/${i.id}`}>{i.status === "paid" ? "Ver recibo" : "Ver aviso"}</Link>
           </div>}
         </article>;
