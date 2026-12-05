@@ -1,15 +1,16 @@
 "use client";
 
-import { useEffect, useMemo, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import { useRouter } from "next/navigation";
-import { CheckCircle2, Loader2, Receipt } from "lucide-react";
+import { Banknote, Loader2, Receipt } from "lucide-react";
 import { toast } from "sonner";
 import {
   generateSaaSInvoiceAction,
   createSaaSTestInvoiceAction,
   createSaaSManualInvoiceAction,
-  markSaaSInvoicePaidAction,
+  registerSaaSCashPaymentAction,
 } from "@/app/actions";
+import { Dialog, DialogContent, DialogHeader, DialogTitle, DialogDescription, DialogFooter } from "@/components/ui/dialog";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
@@ -86,6 +87,12 @@ export default function SaaSBillingClient({
   );
   useEffect(() => { setInvoices(initialInvoices); }, [initialInvoices]);
   const [busyId, setBusyId] = useState<string | null>(null);
+  const [cashInvoice, setCashInvoice] = useState<InvoiceRow | null>(null);
+  const [cashReference, setCashReference] = useState("");
+  const [cashNotes, setCashNotes] = useState("");
+  const [cashConfirmed, setCashConfirmed] = useState(false);
+  const [cashBusy, setCashBusy] = useState(false);
+  const cashLock = useRef(false);
   const [testSubscriptionId, setTestSubscriptionId] = useState(String(initialSubscriptions[0]?.id ?? ""));
   const [testAmount, setTestAmount] = useState("1750");
   const [testDueDate, setTestDueDate] = useState(() => new Date().toISOString().slice(0, 10));
@@ -165,29 +172,41 @@ export default function SaaSBillingClient({
     } finally { setBusyId(null); }
   }
 
-  async function markPaid(invoiceId: number) {
-    const key = "invoice-" + invoiceId;
-    setBusyId(key);
+  function openCash(invoice: InvoiceRow) {
+    setCashReference("");
+    setCashNotes("");
+    setCashConfirmed(false);
+    setCashInvoice(invoice);
+  }
 
-    const result = await markSaaSInvoicePaidAction(invoiceId);
-
-    setBusyId(null);
-
-    if (!result.success) {
-      toast.error(result.error || "No se pudo actualizar la factura.");
-      return;
+  async function registerCash() {
+    if (!cashInvoice || cashLock.current || !cashConfirmed ||
+        !cashNotes.trim() || cashNotes.trim().length > 1000 ||
+        cashReference.trim().length > 120) return;
+    cashLock.current = true;
+    setCashBusy(true);
+    try {
+      const result = await registerSaaSCashPaymentAction({
+        invoiceId: cashInvoice.id,
+        receiptReference: cashReference.trim(),
+        notes: cashNotes.trim(),
+        confirmed: cashConfirmed,
+      });
+      if (!result.success) {
+        toast.error(result.error || "No se pudo registrar el efectivo.");
+        router.refresh();
+        return;
+      }
+      toast.success("Pago en efectivo registrado.");
+      setCashInvoice(null);
+      router.refresh();
+    } catch {
+      toast.error("No se pudo confirmar el resultado. Revisá la factura antes de reintentar.");
+      router.refresh();
+    } finally {
+      cashLock.current = false;
+      setCashBusy(false);
     }
-
-    setInvoices((current) =>
-      current.map((invoice) =>
-        invoice.id === invoiceId
-          ? { ...invoice, status: "paid", paid_at: new Date().toISOString() }
-          : invoice
-      )
-    );
-
-    toast.success("Factura marcada como pagada.");
-    router.refresh();
   }
 
   return (
@@ -337,15 +356,11 @@ export default function SaaSBillingClient({
                         {(invoice.status === "pending" || invoice.status === "overdue") && (
                           <Button
                             size="sm"
-                            onClick={() => markPaid(invoice.id)}
-                            disabled={busyId === "invoice-" + invoice.id}
+                            onClick={() => openCash(invoice)}
+                            disabled={busyId !== null || cashBusy}
                           >
-                            {busyId === "invoice-" + invoice.id ? (
-                              <Loader2 className="mr-2 h-4 w-4 animate-spin" />
-                            ) : (
-                              <CheckCircle2 className="mr-2 h-4 w-4" />
-                            )}
-                            Marcar pagada
+                            <Banknote className="mr-2 h-4 w-4" />
+                            Registrar efectivo
                           </Button>
                         )}
                         {invoice.status === "paid" && (
@@ -363,6 +378,39 @@ export default function SaaSBillingClient({
           <div className="mt-3 flex flex-wrap items-center justify-between gap-2 text-xs text-muted-foreground"><span>{filteredInvoices.length} facturas</span><div className="flex items-center gap-2"><Button size="sm" variant="outline" disabled={page===0} onClick={()=>setInvoicePage(page-1)}>Anterior</Button><span>{page+1} / {Math.max(1,Math.ceil(filteredInvoices.length/10))}</span><Button size="sm" variant="outline" disabled={(page+1)*10>=filteredInvoices.length} onClick={()=>setInvoicePage(page+1)}>Siguiente</Button></div></div>
         </CardContent>
       </Card>
+      <Dialog open={cashInvoice !== null} onOpenChange={(open) => {
+        if (!open && !cashLock.current) setCashInvoice(null);
+      }}>
+        <DialogContent className="max-h-[90dvh] overflow-y-auto sm:max-w-md">
+          <DialogHeader>
+            <DialogTitle>Registrar pago en efectivo</DialogTitle>
+            <DialogDescription>Confirmá que recibiste el importe completo antes de acreditar la factura.</DialogDescription>
+          </DialogHeader>
+          {cashInvoice && <div className="space-y-4">
+            <div className="rounded-xl border border-border bg-muted/20 p-4">
+              <p className="text-sm text-muted-foreground">KIV-{String(cashInvoice.id).padStart(6, "0")} · {cashInvoice.gym_name}</p>
+              <p className="mt-2 text-2xl font-bold tabular-nums">{formatMoney(cashInvoice.amount)}</p>
+            </div>
+            <label className="block space-y-1 text-sm font-medium">Referencia del recibo (opcional)
+              <input className="block w-full rounded-md border border-input bg-background p-2" value={cashReference} onChange={e => setCashReference(e.target.value)} maxLength={120} disabled={cashBusy} />
+            </label>
+            <label className="block space-y-1 text-sm font-medium">Observaciones (obligatorias)
+              <textarea className="block w-full rounded-md border border-input bg-background p-2" value={cashNotes} onChange={e => setCashNotes(e.target.value)} maxLength={1000} rows={3} disabled={cashBusy} />
+            </label>
+            <label className="flex items-start gap-2 text-sm">
+              <input type="checkbox" className="mt-1" checked={cashConfirmed} onChange={e => setCashConfirmed(e.target.checked)} disabled={cashBusy} />
+              Confirmo que recibí el importe completo en efectivo.
+            </label>
+          </div>}
+          <DialogFooter>
+            <Button type="button" variant="outline" disabled={cashBusy} onClick={() => setCashInvoice(null)}>Cancelar</Button>
+            <Button type="button" disabled={cashBusy || !cashConfirmed || !cashNotes.trim()} onClick={registerCash}>
+              {cashBusy && <Loader2 className="mr-2 h-4 w-4 animate-spin" />}
+              {cashBusy ? "Registrando..." : "Confirmar cobro"}
+            </Button>
+          </DialogFooter>
+        </DialogContent>
+      </Dialog>
     </div>
   );
 }

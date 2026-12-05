@@ -4024,60 +4024,81 @@ export async function reviewSaaSTransferAction(id: string, decision: "approved" 
   }
 }
 
-export async function markSaaSInvoicePaidAction(invoiceId: number) {
+export async function registerSaaSCashPaymentAction(
+  input: {
+    invoiceId: number;
+    receiptReference: string;
+    notes: string;
+    confirmed: boolean;
+  }
+) {
   try {
     const session = await requireSuperAdminSession();
 
-    if (!Number.isFinite(invoiceId) || invoiceId <= 0) {
-      return { success: false, error: "Factura inválida." };
-    }
-
-    const [invoice] = await sql`
-      UPDATE saas_invoices
-      SET
-        status = 'paid',
-        paid_at = NOW()
-      WHERE id = ${invoiceId}
-        AND status IN ('pending', 'overdue')
-      RETURNING id, gym_id, amount
-    `;
-
-    if (!invoice) {
+    if (
+      !input ||
+      !Number.isSafeInteger(input.invoiceId) ||
+      input.invoiceId <= 0 ||
+      input.invoiceId > 2147483647 ||
+      typeof input.receiptReference !== "string" ||
+      typeof input.notes !== "string" ||
+      input.confirmed !== true
+    ) {
       return {
         success: false,
-        error: "La factura no existe o ya no está pendiente.",
+        error: "Datos del pago en efectivo inválidos.",
       };
     }
 
-    await sql`
-      INSERT INTO saas_audit_log (
-        actor_user_id,
-        action,
-        entity_type,
-        entity_id,
-        gym_id,
-        details
-      )
-      VALUES (
-        ${session.id},
-        'saas_invoice_paid',
-        'saas_invoice',
-        ${String(invoice.id)},
-        ${invoice.gym_id},
-        ${JSON.stringify({ amount: Number(invoice.amount) })}::jsonb
-      )
+    const reference = input.receiptReference.trim();
+    const notes = input.notes.trim();
+
+    if (
+      reference.length > 120 ||
+      notes.length < 1 ||
+      notes.length > 1000
+    ) {
+      return {
+        success: false,
+        error: "Revisá la referencia y las observaciones.",
+      };
+    }
+
+    const [result] = await sql`
+      SELECT public.register_kivra_saas_cash_payment(
+        ${input.invoiceId}::integer,
+        ${session.id}::integer,
+        ${reference || null}::text,
+        ${notes}::text
+      ) AS credited
     `;
+
+    if (result?.credited !== true) {
+      return {
+        success: false,
+        error:
+          "No se pudo acreditar el efectivo. " +
+          "Verificá el estado de la factura y los pagos existentes.",
+      };
+    }
 
     revalidatePath("/admin/facturacion");
     revalidatePath("/admin/actividad");
+    revalidatePath("/admin/mi-suscripcion");
+    revalidatePath("/admin/mi-suscripcion/pendientes");
+    revalidatePath("/admin/mi-suscripcion/historial");
 
     return { success: true };
+
   } catch (error) {
-    console.error("Error al marcar factura SaaS como pagada:", error);
-    return { success: false, error: "No se pudo actualizar la factura SaaS." };
+    console.error("Error al registrar pago SaaS en efectivo:", error);
+
+    return {
+      success: false,
+      error: "No se pudo registrar el pago en efectivo.",
+    };
   }
 }
-
 
 export async function getSaaSAuditLogAction(limit: number = 100) {
   try {
