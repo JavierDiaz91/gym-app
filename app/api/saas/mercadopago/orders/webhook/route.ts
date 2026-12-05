@@ -80,7 +80,7 @@ async function readWebhookBody(
   ) {
     throw new SaaSMercadoPagoError(
       "SAAS_MP_WEBHOOK_BODY_TOO_LARGE",
-      "El cuerpo de la notificación excede el límite."
+      "El cuerpo de la notificación excede el lÃmite."
     );
   }
 
@@ -113,7 +113,7 @@ async function readWebhookBody(
 
         throw new SaaSMercadoPagoError(
           "SAAS_MP_WEBHOOK_BODY_TOO_LARGE",
-          "El cuerpo de la notificación excede el límite."
+          "El cuerpo de la notificación excede el lÃmite."
         );
       }
 
@@ -329,18 +329,11 @@ export async function POST(
       }
     );
 
-    // ==================================================
-    // Retry failed financial settlements
-    // ==================================================
-
-    if (
-      result.status === "requires_review" &&
-      result.errorCode ===
-        "SAAS_MP_SETTLEMENT_FAILED"
-    ) {
+    // An early notification can arrive before the remote identity is saved.
+    if (result.status === "not_found") {
       return respond(503, {
         ok: false,
-        error: "settlement_retry_required",
+        error: "local_order_retry_required",
       });
     }
 

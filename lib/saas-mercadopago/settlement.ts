@@ -254,6 +254,14 @@ export async function settleSaaSMercadoPagoOrder(
     );
   }
 
+  // Creation may still own the order. Do not settle or mark it for review.
+  if (order.status === "creating") {
+    throw new SaaSMercadoPagoError(
+      "SAAS_MP_ORDER_CREATION_PENDING",
+      "La creación de la orden está pendiente de confirmación."
+    );
+  }
+
   // ====================================================
   // Verify Mercado Pago account
   // ====================================================
@@ -519,39 +527,32 @@ export async function settleSaaSMercadoPagoOrder(
 
     paymentId = result.payment_id;
   } catch (error) {
-    const message =
-      error instanceof Error
-        ? error.message
-        : "";
+    const message = error instanceof Error ? error.message : "";
 
-    let incidentType: SaaSMPIncidentType =
-      "settlement_failed";
-
-    let errorCode = "SAAS_MP_SETTLEMENT_FAILED";
-
+    // Only explicitly recognized business conflicts are financial incidents.
+    // Unknown errors (including ambiguous commit outcomes) must be retried
+    // through the idempotent settlement function.
     if (
       message === "SAAS_CASH_PAYMENT_EXISTS" ||
       message === "SAAS_TRANSFER_EXISTS"
     ) {
-      incidentType = "payment_method_conflict";
-      errorCode = message;
-    } else if (
+      return requireReview("payment_method_conflict", message, mpPaymentId);
+    }
+
+    if (
       message === "SAAS_MP_PAYMENT_EXISTS" ||
       message === "SAAS_MP_IDEMPOTENCY_CONFLICT"
     ) {
-      incidentType = "duplicate_payment";
-      errorCode = message;
-    } else if (
-      message === "SAAS_INVOICE_NOT_PAYABLE"
-    ) {
-      incidentType = "invoice_not_payable";
-      errorCode = message;
+      return requireReview("duplicate_payment", message, mpPaymentId);
     }
 
-    return requireReview(
-      incidentType,
-      errorCode,
-      mpPaymentId
+    if (message === "SAAS_INVOICE_NOT_PAYABLE") {
+      return requireReview("invoice_not_payable", message, mpPaymentId);
+    }
+
+    throw new SaaSMercadoPagoError(
+      "SAAS_MP_SETTLEMENT_RETRY_REQUIRED",
+      "No se pudo confirmar la acreditación. Se requiere reintentar."
     );
   }
 
