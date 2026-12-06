@@ -37,6 +37,8 @@ interface MemberDashboardData {
   member_status: string | null;
   plan_name: string | null;
   routine_id: number | null;
+  expired_plan_name: string | null;
+  expired_end_date: string | null;
 }
 
 interface RoutineData {
@@ -107,7 +109,9 @@ return (
         s.end_date,
         s.status AS sub_status,
         s.payment_status,
-        mp.name AS plan_name
+        mp.name AS plan_name,
+        previous.plan_name AS expired_plan_name,
+        previous.end_date AS expired_end_date
       FROM members m
       LEFT JOIN LATERAL (
         SELECT sub.start_date, sub.end_date, sub.status, sub.payment_status, sub.plan_id
@@ -121,6 +125,15 @@ return (
         LIMIT 1
       ) s ON TRUE
       LEFT JOIN membership_plans mp ON s.plan_id = mp.id AND mp.gym_id = m.gym_id
+      LEFT JOIN LATERAL (
+        SELECT p.name AS plan_name, sub.end_date
+        FROM subscriptions sub
+        JOIN membership_plans p ON p.id = sub.plan_id AND p.gym_id = m.gym_id
+        WHERE sub.member_id = m.id AND sub.payment_status = 'paid'
+          AND sub.status IN ('active', 'scheduled', 'expired')
+          AND sub.end_date <= CURRENT_DATE
+        ORDER BY sub.end_date DESC, sub.id DESC LIMIT 1
+      ) previous ON s.plan_id IS NULL
       WHERE m.user_id = ${userId}
         AND m.gym_id = ${session.gymId}
       LIMIT 1
@@ -227,6 +240,15 @@ return (
   // La suscripción está totalmente activa sólo si no está vencida Y su estado no es suspended/inactive
   const isFullyActive = !isExpired && !isSuspended && ["active", "scheduled"].includes(memberData?.sub_status || "") && memberData?.payment_status === "paid";
 
+  const hasExpiredMembership = Boolean(memberData?.expired_end_date);
+  const paymentAvailable = !isFullyActive && !isSuspended && Boolean(memberData)
+    ? (await getMemberPaymentAvailabilityAction()).available
+    : false;
+  const canPayOnline = paymentAvailable && (
+    memberData?.payment_status === "pending" ||
+    process.env.KIVRA_MEMBER_DIRECT_CHECKOUT_ENABLED === "true"
+  );
+
   return (
     <div className="max-w-5xl mx-auto space-y-8 p-6">
       {/* Saludo y bienvenida */}
@@ -249,7 +271,7 @@ return (
               Suscripción
             </span>
             <h3 className="text-xl font-bold text-foreground">
-              {memberData?.plan_name || "Sin Plan Asignado"}
+              {memberData?.plan_name || memberData?.expired_plan_name || "Sin Plan Asignado"}
             </h3>
             <div className="flex flex-wrap">
             {isFullyActive ? (
@@ -266,14 +288,14 @@ return (
               </span>
             ) : (
               <span className="inline-flex max-w-full items-center gap-1.5 self-start whitespace-nowrap px-2.5 py-0.5 rounded-full text-xs font-medium bg-amber-500/10 text-amber-600 border border-amber-500/20">
-                <AlertTriangle className="w-3.5 h-3.5" /> Vencida / Sin Plan
+                <AlertTriangle className="w-3.5 h-3.5" /> {hasExpiredMembership ? "Vencida" : "Sin membresía vigente"}
               </span>
             )}
             </div>
             <p className="text-xs text-muted-foreground leading-relaxed">
               {isFullyActive
                 ? "Tenés acceso completo a las instalaciones"
-                : memberData?.payment_status === "pending" ? "Tenés una cuota pendiente. Pagala para activar tu membresía." : "Regularizá tu cuota para recuperar los beneficios de tu membresía"}
+                : isSuspended ? "Consultá con la administración de tu gimnasio." : !canPayOnline ? "Consultá con la administración para regularizar tu membresía." : memberData?.payment_status === "pending" ? "Tenés una cuota pendiente. Pagala para activar tu membresía." : "Elegí un plan para activar tu membresía."}
             </p>
           </div>
 
@@ -306,7 +328,9 @@ return (
             <p className="text-xs text-muted-foreground mt-2">
               {memberData?.end_date 
                 ? `Vence el ${new Date(memberData.end_date).toLocaleDateString("es-AR", { timeZone: "UTC" })}`
-                : "Sin fecha registrada"}
+                : memberData?.expired_end_date
+                  ? `Venció el ${new Date(memberData.expired_end_date).toLocaleDateString("es-AR", { timeZone: "UTC" })}`
+                  : "Sin fecha registrada"}
             </p>
           </div>
 
@@ -377,7 +401,7 @@ return (
               <div className="min-w-0 space-y-1 text-left">
                 <h4 className="text-sm font-bold leading-snug text-foreground">Acceso bloqueado a las rutinas</h4>
                 <p className="text-xs leading-relaxed text-muted-foreground">
-                  Aboná tu cuota para reactivar tu membresía y visualizar los planes de entrenamiento.
+                  {canPayOnline ? "Regularizá tu membresía para visualizar los planes de entrenamiento." : "Consultá con la administración de tu gimnasio para recuperar el acceso a tus rutinas."}
                 </p>
               </div>
             </div>
@@ -385,7 +409,7 @@ return (
               href="/miembro/membresia"
               className="inline-flex w-full shrink-0 items-center justify-center rounded-lg bg-red-600 px-4 py-2.5 text-xs font-semibold text-white shadow-sm transition-colors hover:bg-red-700 sm:w-auto whitespace-nowrap"
             >
-              Pagar Cuota
+              {canPayOnline ? (hasExpiredMembership ? "Renovar membresía" : "Pagar Cuota") : "Consultar membresía"}
             </Link>
           </div>
         ) : assignedPlans.length > 0 || assignedRoutines.length > 0 ? (
