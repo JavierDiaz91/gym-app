@@ -712,6 +712,164 @@ const rows = await sql`
 };
 
 
+export const getMemberPaymentAvailability = async (
+  req: AuthenticatedRequest,
+  res: Response
+) => {
+  res.setHeader("Cache-Control", "no-store");
+
+  const unavailable = () =>
+    res.status(200).json({
+      success: true,
+      available: false,
+    });
+
+  try {
+    const auth = req.auth;
+
+    if (!auth) {
+      return res.status(401).json({
+        success: false,
+        available: false,
+      });
+    }
+
+    if (
+      auth.role !== "member" ||
+      auth.gymStatus !== "active" ||
+      auth.gymId === null ||
+      !Number.isSafeInteger(auth.gymId) ||
+      auth.gymId <= 0
+    ) {
+      return res.status(403).json({
+        success: false,
+        available: false,
+      });
+    }
+
+    const gymId = auth.gymId;
+
+    const [member] = await sql`
+      SELECT m.id
+      FROM public.members m
+      INNER JOIN public.gyms g ON g.id = m.gym_id
+      WHERE m.user_id = ${auth.userId}
+        AND m.gym_id = ${gymId}
+        AND m.status = 'active'
+        AND g.status = 'active'
+      LIMIT 1
+    `;
+
+    if (!member) {
+      return unavailable();
+    }
+
+    const checkoutApi = getMercadoPagoCheckoutApi();
+
+    const useTestCredentials =
+      useTestCredentialsForTenant(String(gymId));
+
+    const rows = await sql`
+      SELECT
+        mp_user_id,
+        disconnected_at,
+        live_mode,
+        NULLIF(BTRIM(access_token), '') IS NOT NULL
+          AS has_access_token,
+        NULLIF(BTRIM(refresh_token), '') IS NOT NULL
+          AS has_refresh_token
+      FROM public.tenant_payment_configs
+      WHERE tenant_id = ${String(gymId)}
+        AND provider = 'mercadopago'
+      LIMIT 2
+    `;
+
+    if (rows.length > 1) {
+      return unavailable();
+    }
+
+    const config = rows[0];
+
+    if (config?.disconnected_at != null) {
+      return unavailable();
+    }
+
+    if (checkoutApi === "orders") {
+      if (
+        useTestCredentials ||
+        !config ||
+        config.live_mode !== true ||
+        !/^\d+$/.test(
+          process.env.MP_CLIENT_ID?.trim() ?? ""
+        )
+      ) {
+        return unavailable();
+      }
+
+      try {
+        const url = new URL(
+          process.env.FRONTEND_URL?.trim() ?? ""
+        );
+
+        if (
+          url.protocol !== "https:" ||
+          url.username ||
+          url.password
+        ) {
+          return unavailable();
+        }
+      } catch {
+        return unavailable();
+      }
+    } else {
+      if (
+        !process.env.FRONTEND_URL?.trim() ||
+        !process.env.PUBLIC_URL?.trim()
+      ) {
+        return unavailable();
+      }
+    }
+
+    if (useTestCredentials) {
+      return res.status(200).json({
+        success: true,
+        available:
+          checkoutApi === "preferences" &&
+          Boolean(getTestAccessToken()) &&
+          /^\d+$/.test(getTestSellerUserId() ?? ""),
+      });
+    }
+
+    if (
+      !config ||
+      !/^\d+$/.test(String(config.mp_user_id ?? "")) ||
+      typeof config.live_mode !== "boolean" ||
+      config.has_access_token !== true ||
+      config.has_refresh_token !== true
+    ) {
+      return unavailable();
+    }
+
+    return res.status(200).json({
+      success: true,
+      available: true,
+    });
+
+  } catch (error) {
+    console.error("[MP MEMBER PAYMENT AVAILABILITY]", {
+      errorName:
+        error instanceof Error
+          ? error.name
+          : "UnknownError",
+    });
+
+    return res.status(503).json({
+      success: false,
+      available: false,
+    });
+  }
+};
+
 // 3. Crear Preferencia de Pago dinámicamente
 export const createPreference = async (req: AuthenticatedRequest, res: Response) => {
   try {

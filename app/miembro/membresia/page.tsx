@@ -1,5 +1,8 @@
 import { FirstMembership } from "@/components/member/first-membership";
-import { getSession } from "@/app/actions";
+import {
+  getSession,
+  getMemberPaymentAvailabilityAction,
+} from "@/app/actions";
 import { redirect } from "next/navigation";
 import Link from "next/link";
 import { sql } from "@/lib/db";
@@ -79,6 +82,9 @@ export default async function MembershipPage() {
   const session = await getSession();
   if (!session || session.role !== "member" || session.gymId == null) redirect("/login");
 
+  const { available: paymentAvailable } =
+    await getMemberPaymentAvailabilityAction();
+
   const userId = session.id;
   const directCheckoutEnabled = process.env.KIVRA_MEMBER_DIRECT_CHECKOUT_ENABLED === "true";
 
@@ -94,8 +100,16 @@ export default async function MembershipPage() {
   `.catch((error) => { console.error("First membership lookup failed", error); return []; });
   if (firstMembership[0]) {
     const [trainingAccess] = await sql`SELECT public.kivra_gym_module_enabled(${session.gymId}::integer, 'training', 'member') AS enabled`;
-    return <FirstMembership trainingEnabled={trainingAccess?.enabled === true} name={String(firstMembership[0].first_name)} gymName={String(firstMembership[0].gym_name)} directCheckout={process.env.KIVRA_MEMBER_DIRECT_CHECKOUT_ENABLED === "true"} />;
-  }
+   return (
+  <FirstMembership
+    trainingEnabled={trainingAccess?.enabled === true}
+    name={String(firstMembership[0].first_name)}
+    gymName={String(firstMembership[0].gym_name)}
+    directCheckout={directCheckoutEnabled}
+    paymentAvailable={paymentAvailable}
+  />
+  );
+}
 
 
   let subscription: SubscriptionData | null = null;
@@ -141,7 +155,7 @@ if (subscription?.access_mode === "entry_pack" && Number.isSafeInteger(Number(su
     const futureRows = await sql`
       SELECT m.id AS member_id, m.status AS member_status,
         s.id AS subscription_id, s.plan_id, s.start_date, s.end_date, s.status,
-        s.payment_status, p.name AS plan_name, p.price, p.description
+        s.payment_status, p.name AS plan_name, p.price, p.description, p.access_mode
       FROM members m
       JOIN subscriptions s ON s.member_id = m.id
       JOIN membership_plans p ON p.id = s.plan_id AND p.gym_id = m.gym_id
@@ -201,7 +215,7 @@ if (subscription?.access_mode === "entry_pack" && Number.isSafeInteger(Number(su
       {!subscription && (
         <div className="rounded-xl border border-primary/30 bg-primary/5 p-4 sm:p-5 space-y-3">
           <h2 className="font-semibold">Empezá a entrenar en tu gimnasio</h2>
-          <p className="text-sm text-muted-foreground">{directCheckoutEnabled ? "Elegí una membresía de tu gimnasio y pagala online con Mercado Pago. Se habilitará cuando el pago quede confirmado." : "Explorá los planes disponibles y solicitá el que prefieras. Tu gimnasio confirmará la asignación y el pago."}</p>
+          <p className="text-sm text-muted-foreground">{directCheckoutEnabled ? (paymentAvailable ? "Elegí una membresía de tu gimnasio y pagala online con Mercado Pago. Se habilitará cuando el pago quede confirmado." : "Explorá los planes disponibles y consultá con la administración para abonar tu membresía.") : "Explorá los planes disponibles y solicitá el que prefieras. Tu gimnasio confirmará la asignación y el pago."}</p>
           <Link href="/miembro/planes" className="inline-flex rounded-lg bg-primary px-4 py-2.5 text-sm font-semibold text-primary-foreground">Ver planes de mi gimnasio</Link>
         </div>
       )}
@@ -256,9 +270,10 @@ if (subscription?.access_mode === "entry_pack" && Number.isSafeInteger(Number(su
 
             {/* Componente botón de pago en el cliente */}
             <PayButton
+              available={paymentAvailable}
               memberId={subscription?.member_id}
               planId={subscription?.plan_id}
-              price={subscription?.price || 0}
+              price={Number(subscription?.price || 0)}
             />
           </div>
         )}
@@ -270,11 +285,12 @@ if (subscription?.access_mode === "entry_pack" && Number.isSafeInteger(Number(su
                 ¿Querés renovar tu cuota por adelantado?
               </h4>
               <p className="text-xs text-muted-foreground mt-0.5">
-                Podés generar un nuevo pago ahora y mantener tu membresía al día.
+                {paymentAvailable ? "Podés generar un nuevo pago ahora y mantener tu membresía al día." : "Consultá con la administración de tu gimnasio para renovar tu cuota por adelantado."}
               </p>
             </div>
 
             <PayButton
+              available={paymentAvailable}
               memberId={subscription.member_id}
               planId={subscription.plan_id}
               price={Number(subscription.price || 0)}
@@ -355,10 +371,10 @@ if (subscription?.access_mode === "entry_pack" && Number.isSafeInteger(Number(su
           {upcoming.payment_status === "pending" && upcoming.access_mode !== "entry_pack" && upcoming.access_mode !== "fixed_days" && (
             <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-4 rounded-lg border border-amber-500/20 bg-amber-500/5 p-4">
               <p className="text-sm text-muted-foreground">
-                Tu renovación está pendiente de pago. Podés abonarla en el gimnasio
-                o pagarla ahora con Mercado Pago.
+                {paymentAvailable ? "Tu renovación está pendiente de pago. Podés abonarla en el gimnasio o pagarla ahora con Mercado Pago." : "Tu renovación está pendiente de pago. Consultá con la administración para abonarla en el gimnasio."}
               </p>
               <PayButton
+                available={paymentAvailable}
                 memberId={upcoming.member_id}
                 planId={upcoming.plan_id}
                 price={Number(upcoming.price || 0)}

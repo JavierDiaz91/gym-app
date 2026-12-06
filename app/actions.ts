@@ -3242,11 +3242,12 @@ export async function createMercadoPagoPreferenceAction(
     const data = await response.json().catch(() => ({}));
 
     if (!response.ok) {
-      return {
-        success: false,
-        error: data.error || "No se pudo generar la preferencia de pago.",
-      };
-    }
+  return {
+    success: false,
+    code: typeof data.code === "string" ? data.code : undefined,
+    error: data.error || "No se pudo generar la preferencia de pago.",
+  };
+}
 
     return {
       success: true,
@@ -4207,6 +4208,46 @@ export async function getMemberAssignedTrainer(memberId: number) {
     specialization: rows[0].specialization ? String(rows[0].specialization) : null,
     is_active: rows[0].is_active !== false,
   };
+}
+
+
+export async function getMemberPaymentAvailabilityAction(): Promise<{
+  available: boolean;
+}> {
+  try {
+    const session = await requireTenantSession();
+
+    if (session.role !== "member" || session.gymId == null) {
+      return { available: false };
+    }
+
+    const config = getMercadoPagoOAuthConfig();
+
+    const response = await fetch(
+      `${config.apiOrigin}/api/mercadopago/payment-availability`,
+      {
+        method: "GET",
+        headers: await getApiAuthHeaders(),
+        cache: "no-store",
+        redirect: "error",
+        signal: AbortSignal.timeout(10000),
+      }
+    );
+
+    if (!response.ok) {
+      return { available: false };
+    }
+
+    const result = await response.json();
+
+    return {
+      available:
+        result?.success === true &&
+        result?.available === true,
+    };
+  } catch {
+    return { available: false };
+  }
 }
 
 export async function getMercadoPagoConnectionStatusAction(): Promise<{
