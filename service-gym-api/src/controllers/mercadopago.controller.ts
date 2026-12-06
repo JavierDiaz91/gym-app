@@ -24,6 +24,7 @@ import {
 import {
   getMercadoPagoAccessToken,
   MercadoPagoTokenError,
+  getExpectedLiveMode,
 } from "../services/mercadopago-tokens";
 
 import {
@@ -843,7 +844,7 @@ export const getMemberPaymentAvailability = async (
     if (
       !config ||
       !/^\d+$/.test(String(config.mp_user_id ?? "")) ||
-      typeof config.live_mode !== "boolean" ||
+      config.live_mode !== getExpectedLiveMode() ||
       config.has_access_token !== true ||
       config.has_refresh_token !== true
     ) {

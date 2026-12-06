@@ -24,6 +24,9 @@ const unavailableCodes = new Set([
   "MP_ACCOUNT_NOT_CONNECTED",
   "MP_RECONNECT_REQUIRED",
   "MP_AUTHORIZATION_CHANGED",
+  "ACCOUNT_NOT_CONNECTED",
+  "RECONNECT_REQUIRED",
+  "TOKEN_MODE_MISMATCH",
 ]);
 
 export function PayButton({

@@ -18,9 +18,17 @@ require.cache[dbPath] = { id: dbPath, filename: dbPath, loaded: true, exports: {
 }};
 function forbiddenOperation() { externalCalls++; throw new Error('Unexpected external operation'); }
 const tokenPath = require.resolve('../dist/services/mercadopago-tokens.js');
-require.cache[tokenPath] = { id: tokenPath, filename: tokenPath, loaded: true, exports: {
-  MercadoPagoTokenError: class extends Error {}, getMercadoPagoAccessToken: forbiddenOperation
-}};
+const realTokens = require(tokenPath);
+
+require.cache[tokenPath] = {
+  id: tokenPath,
+  filename: tokenPath,
+  loaded: true,
+  exports: {
+    ...realTokens,
+    getMercadoPagoAccessToken: forbiddenOperation
+  }
+};
 const preferencePath = require.resolve('../dist/services/mercadopago-preferences.js');
 require.cache[preferencePath] = { id: preferencePath, filename: preferencePath, loaded: true, exports: {
   getMercadoPagoPreferenceContext: forbiddenOperation,
@@ -44,16 +52,47 @@ async function check(available, status = 200, req = request()) {
   return res;
 }
 test.beforeEach(() => {
-  calls=[]; externalCalls=0; databaseError=null; memberRows=[{id:1}];
-  configRows=[{mp_user_id:'3437324738', disconnected_at:null, live_mode:true, has_access_token:true, has_refresh_token:true}];
-  Object.assign(process.env, { MP_CHECKOUT_API:'preferences', MP_OAUTH_TEST_MODE:'false', MP_USE_TEST_CREDENTIALS:'false', FRONTEND_URL:'https://example.com', PUBLIC_URL:'https://api.example.com', MP_CLIENT_ID:'123456' });
-  delete process.env.MP_TEST_TENANT_ID; delete process.env.MP_TEST_ACCESS_TOKEN; delete process.env.MP_TEST_SELLER_USER_ID;
-  global.fetch=forbiddenOperation;
+  calls = [];
+  externalCalls = 0;
+  databaseError = null;
+  memberRows = [{ id: 1 }];
+
+  configRows = [{
+    mp_user_id: '3437324738',
+    disconnected_at: null,
+    live_mode: true,
+    has_access_token: true,
+    has_refresh_token: true
+  }];
+
+  Object.assign(process.env, {
+    MP_CHECKOUT_API: 'preferences',
+    MP_OAUTH_TEST_MODE: 'false',
+    MP_OAUTH_REQUEST_TEST_TOKEN: 'false',
+    MP_USE_TEST_CREDENTIALS: 'false',
+    FRONTEND_URL: 'https://example.com',
+    PUBLIC_URL: 'https://api.example.com',
+    MP_CLIENT_ID: '123456'
+  });
+
+  delete process.env.MP_TEST_TENANT_ID;
+  delete process.env.MP_TEST_ACCESS_TOKEN;
+  delete process.env.MP_TEST_SELLER_USER_ID;
+
+  global.fetch = forbiddenOperation;
 });
+
 test.afterEach(() => {
-  for (const key of Object.keys(process.env)) if (!(key in originalEnv)) delete process.env[key];
-  Object.assign(process.env, originalEnv); global.fetch=originalFetch;
-  assert.equal(externalCalls,0);
+  for (const key of Object.keys(process.env)) {
+    if (!(key in originalEnv)) {
+      delete process.env[key];
+    }
+  }
+
+  Object.assign(process.env, originalEnv);
+  global.fetch = originalFetch;
+
+  assert.equal(externalCalls, 0);
 });
 test('connected Preferences account is available', async () => { await check(true); assert.equal(calls.length,2); });
 test('disconnected account is unavailable even with retained credentials', async () => { configRows[0].disconnected_at='2026-12-06T00:00:00Z'; await check(false); });
@@ -81,3 +120,46 @@ test('static credentials cannot be used by another tenant', async () => { static
 test('Orders rejects static credentials', async () => { staticCredentials(); process.env.MP_CHECKOUT_API='orders'; await check(false); });
 test('database error fails closed without exposing details', async () => { databaseError=new Error('PRIVATE_DATABASE_ERROR'); await check(false,503); });
 test('response never exposes credentials or seller id', async () => { configRows[0].access_token='PRIVATE_TOKEN'; configRows[0].refresh_token='PRIVATE_REFRESH'; await check(true); assert.match(calls[1].text,/AS has_access_token/i); assert.match(calls[1].text,/AS has_refresh_token/i); });
+test('production rejects sandbox OAuth credentials', async () => {
+  configRows[0].live_mode = false;
+  await check(false);
+});
+
+test('sandbox Preferences accepts sandbox OAuth credentials', async () => {
+  process.env.MP_OAUTH_TEST_MODE = 'true';
+  process.env.MP_OAUTH_REQUEST_TEST_TOKEN = 'true';
+  configRows[0].live_mode = false;
+  await check(true);
+});
+
+test('sandbox Preferences rejects live OAuth credentials', async () => {
+  process.env.MP_OAUTH_TEST_MODE = 'true';
+  process.env.MP_OAUTH_REQUEST_TEST_TOKEN = 'true';
+  configRows[0].live_mode = true;
+  await check(false);
+});
+
+test('production rejects sandbox token configuration', async () => {
+  process.env.MP_OAUTH_TEST_MODE = 'false';
+  process.env.MP_OAUTH_REQUEST_TEST_TOKEN = 'true';
+  await check(false, 503);
+});
+
+test('missing OAuth environment fails closed', async () => {
+  delete process.env.MP_OAUTH_TEST_MODE;
+  await check(false, 503);
+});
+
+test('Orders rejects incompatible OAuth token environment', async () => {
+  process.env.MP_CHECKOUT_API = 'orders';
+  process.env.MP_OAUTH_TEST_MODE = 'true';
+  process.env.MP_OAUTH_REQUEST_TEST_TOKEN = 'true';
+  await check(false);
+});
+
+test('static Preferences credentials do not require OAuth live mode', async () => {
+  staticCredentials();
+  process.env.MP_OAUTH_REQUEST_TEST_TOKEN = 'true';
+  configRows = [];
+  await check(true);
+});

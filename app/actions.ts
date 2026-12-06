@@ -4224,7 +4224,7 @@ export async function getMemberPaymentAvailabilityAction(): Promise<{
     const config = getMercadoPagoOAuthConfig();
 
     const response = await fetch(
-      `${config.apiOrigin}/api/mercadopago/payment-availability`,
+  apiUrl("/mercadopago/payment-availability"),
       {
         method: "GET",
         headers: await getApiAuthHeaders(),
