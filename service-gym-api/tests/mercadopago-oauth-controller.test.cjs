@@ -1,4 +1,3 @@
-
 const test = require("node:test");
 const assert = require("node:assert/strict");
 const path = require("node:path");
@@ -23,6 +22,10 @@ let providerCalls;
 let databaseCalls;
 let databaseQueries;
 let databaseResult;
+let sellerVerificationCalls;
+let sellerVerificationError;
+let oauthGeneration;
+let currentGeneration;
 
 const originalFetch = global.fetch;
 
@@ -57,6 +60,8 @@ require.cache[dbPath] = {
         throw new Error("Unexpected database access");
       }
 
+      // Model the generation guard in the storage query.
+      if (values[3] !== currentGeneration) return [];
       return databaseResult;
     },
   },
@@ -92,7 +97,22 @@ require.cache[statePath] = {
         userId: 27,
         sessionVersion: 0,
         codeVerifier: "D".repeat(43),
+        oauthGeneration,
       };
+    },
+  },
+};
+
+// Isolate seller verification from the controller; no real HTTP requests.
+const accountModePath = require.resolve("../dist/services/mercadopago-account-mode.js");
+require.cache[accountModePath] = {
+  id: accountModePath,
+  filename: accountModePath,
+  loaded: true,
+  exports: {
+    verifyMercadoPagoTestSeller: async (token, sellerId) => {
+      sellerVerificationCalls.push({ token, sellerId });
+      if (sellerVerificationError) throw sellerVerificationError;
     },
   },
 };
@@ -168,6 +188,11 @@ test.beforeEach(() => {
   process.env.MP_OAUTH_REDIRECT_URI =
     "https://kivra.example.com/api/mercadopago/callback";
 
+  delete process.env.MP_OAUTH_REQUEST_TEST_TOKEN;
+  sellerVerificationCalls = [];
+  sellerVerificationError = null;
+  oauthGeneration = 4;
+  currentGeneration = 4;
   createdStates = 0;
   consumedStates = 0;
   providerCalls = 0;
@@ -186,6 +211,7 @@ test.afterEach(() => {
   delete process.env.MP_CLIENT_ID;
   delete process.env.MP_CLIENT_SECRET;
   delete process.env.MP_OAUTH_TEST_MODE;
+  delete process.env.MP_OAUTH_REQUEST_TEST_TOKEN;
   delete process.env.MP_OAUTH_REDIRECT_URI;
   delete process.env.MP_TOKEN_ENCRYPTION_KEY;
 });
@@ -672,6 +698,7 @@ test("callback stores test credentials encrypted", async () => {
   );
 
   const [
+    actorId, sessionVersion, gymId, generation,
     tenantId,
     encryptedAccess,
     encryptedRefresh,
@@ -679,7 +706,10 @@ test("callback stores test credentials encrypted", async () => {
     sellerId,
     expiresAt,
     liveMode,
+    auditActorId,
   ] = query.values;
+
+  assert.deepEqual([actorId, sessionVersion, gymId, generation, auditActorId], [27, 0, GYM_ID, oauthGeneration, 27]);
 
   assert.equal(tenantId, String(GYM_ID));
 
@@ -763,7 +793,7 @@ test("callback stores production mode correctly", async () => {
   assert.equal(databaseCalls, 1);
 
   assert.equal(
-    databaseQueries[0].values[6],
+    databaseQueries[0].values[10],
     true
   );
 });
@@ -785,10 +815,10 @@ test("callback binds encrypted credentials to the correct gym", async () => {
   assert.equal(res.statusCode, 200);
 
   const encryptedAccess =
-    databaseQueries[0].values[1];
+    databaseQueries[0].values[5];
 
   const encryptedRefresh =
-    databaseQueries[0].values[2];
+    databaseQueries[0].values[6];
 
   assert.throws(() =>
     decryptMercadoPagoToken(
@@ -882,8 +912,8 @@ test("callback revalidates authorization in storage query", async () => {
   );
 
   assert.deepEqual(
-    query.values.slice(7),
-    [27, 0, GYM_ID]
+    query.values.slice(0, 4),
+    [27, 0, GYM_ID, oauthGeneration]
   );
 });
 
@@ -900,9 +930,9 @@ test("callback accepts TEST token without live_mode and stores sandbox mode", as
   assert.equal(res.statusCode, 200);
   assert.equal(res.body.success, true);
   assert.equal(databaseCalls, 1);
-  assert.equal(databaseQueries[0].values[6], false);
+  assert.equal(databaseQueries[0].values[10], false);
   assert.equal(
-    decryptMercadoPagoToken(databaseQueries[0].values[1], GYM_ID, "access_token"),
+    decryptMercadoPagoToken(databaseQueries[0].values[5], GYM_ID, "access_token"),
     "TEST-FAKE-ACCESS-TOKEN"
   );
 });
@@ -914,4 +944,43 @@ test("callback rejects TEST token with contradictory live_mode", async () => {
   assert.equal(res.statusCode, 502);
   assert.equal(res.body.code, "oauth_token_mode_mismatch");
   assert.equal(databaseCalls, 0);
+});
+
+
+test("callback rejects an unauthorized test seller before storage", async () => {
+  sellerVerificationError = new Error("Seller not authorized");
+  mockProviderResponse(createProviderResponse());
+  const res = createResponse();
+  await mercadoPagoCallback(createCallbackRequest(), res);
+  assert.equal(res.statusCode, 403);
+  assert.equal(res.body.code, "oauth_test_seller_not_authorized");
+  assert.deepEqual(sellerVerificationCalls, [{ token: "TEST-FAKE-ACCESS-TOKEN", sellerId: "123456789" }]);
+  assert.equal(databaseCalls, 0);
+});
+
+test("callback rejects stale OAuth generation during storage", async () => {
+  databaseResult = [{ tenant_id: String(GYM_ID) }];
+  currentGeneration = oauthGeneration + 1;
+  mockProviderResponse(createProviderResponse());
+  const res = createResponse();
+  await mercadoPagoCallback(createCallbackRequest(), res);
+  assert.equal(res.statusCode, 403);
+  assert.equal(res.body.code, "authorization_revoked");
+  assert.equal(databaseCalls, 1);
+  assert.match(databaseQueries[0].text, /g\.mp_oauth_generation\s*=\s*\?/);
+  assert.equal(databaseQueries[0].values[3], oauthGeneration);
+});
+
+test("callback storage permits unknown legacy mode only for the same seller", async () => {
+  databaseResult = [{ tenant_id: String(GYM_ID) }];
+  mockProviderResponse(createProviderResponse());
+  const res = createResponse();
+  await mercadoPagoCallback(createCallbackRequest(), res);
+  assert.equal(res.statusCode, 200);
+  const query = databaseQueries[0].text;
+  assert.match(query, /WHERE tenant_payment_configs\.provider = 'mercadopago'\s+AND tenant_payment_configs\.mp_user_id = EXCLUDED\.mp_user_id\s+AND \(\s*tenant_payment_configs\.live_mode IS NULL\s+OR tenant_payment_configs\.live_mode = EXCLUDED\.live_mode\s*\)/);
+  assert.match(query, /FOR UPDATE OF g, u/);
+  assert.match(query, /disconnected_at\s*=\s*NULL/);
+  assert.match(query, /SET mp_oauth_generation = g\.mp_oauth_generation \+ 1/);
+  assert.match(query, /'mercadopago_connected'/);
 });
