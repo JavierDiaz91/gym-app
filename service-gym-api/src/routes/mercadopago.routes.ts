@@ -5,6 +5,7 @@ import {
   mercadoPagoCallback,
   createPreference,
   handleWebhook,
+  getMemberPaymentAvailability,
 } from "../controllers/mercadopago.controller";
 
 import {
@@ -26,7 +27,18 @@ import {
   requireModule,
 } from "../middlewares/checkTenantStatus";
 
+
+
 const router = Router();
+
+// Consultar disponibilidad de pagos online del alumno.
+router.get(
+  "/payment-availability",
+  authenticate,
+  checkTenantStatus,
+  requireRole("member"),
+  getMemberPaymentAvailability
+);
 
 // Consultar el estado de vinculacion del gimnasio.
 router.get(

@@ -86,7 +86,7 @@ async function getConfig(
 // 3. AISLAMIENTO DE AMBIENTES OAUTH
 // ==================================================
 
-function getExpectedLiveMode(): boolean {
+export function getExpectedLiveMode(): boolean {
   const oauthTestMode =
     process.env.MP_OAUTH_TEST_MODE;
 

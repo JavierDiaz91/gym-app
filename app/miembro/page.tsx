@@ -1,5 +1,8 @@
 import { FirstMembership } from "@/components/member/first-membership";
-import { getSession } from "@/app/actions";
+import {
+  getSession,
+  getMemberPaymentAvailabilityAction,
+} from "@/app/actions";
 import { redirect } from "next/navigation";
 import { sql } from "@/lib/db";
 import Link from "next/link";
@@ -66,15 +69,26 @@ export default async function MiembroDashboardPage({ searchParams }: PageProps) 
     LIMIT 1
   `.catch((error) => { console.error("First membership lookup failed", error); return []; });
   if (firstMembership[0]) {
-    return <FirstMembership name={String(firstMembership[0].first_name)} gymName={String(firstMembership[0].gym_name)} dashboard trainingEnabled={trainingEnabled} directCheckout={process.env.KIVRA_MEMBER_DIRECT_CHECKOUT_ENABLED === "true"} />;
-  }
+    const directCheckoutEnabled =
+  process.env.KIVRA_MEMBER_DIRECT_CHECKOUT_ENABLED === "true";
 
+const paymentAvailable = directCheckoutEnabled
+  ? (await getMemberPaymentAvailabilityAction()).available
+  : false;
 
-
-
+return (
+  <FirstMembership
+    name={String(firstMembership[0].first_name)}
+    gymName={String(firstMembership[0].gym_name)}
+    dashboard
+    trainingEnabled={trainingEnabled}
+    directCheckout={directCheckoutEnabled}
+    paymentAvailable={paymentAvailable}
+  />
+  );
+}
   // El estado de pagos se sincroniza exclusivamente por webhook de Mercado Pago.
   await searchParams;
-
 
   let memberData: MemberDashboardData | null = null;
   let assignedRoutines: RoutineData[] = [];
