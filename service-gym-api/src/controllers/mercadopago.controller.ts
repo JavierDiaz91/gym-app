@@ -1103,10 +1103,44 @@ if (useTestCredentials) {
         redirect: "error",
         signal: AbortSignal.timeout(15000),
       });
-      if (!mpResponse.ok) {
-        console.warn("[MP PREFERENCE PROVIDER ERROR]", { gymId: tenantId, operationId, httpStatus: mpResponse.status });
-        throw new Error("Mercado Pago preference request failed");
-      }
+if (!mpResponse.ok) {
+  const providerStatus = mpResponse.status;
+
+  console.warn("[MP PREFERENCE PROVIDER ERROR]", {
+    gymId: tenantId,
+    operationId,
+    httpStatus: providerStatus,
+  });
+
+  // Confirmed provider rejections.
+  const definitiveRejection =
+    providerStatus === 400 ||
+    providerStatus === 401 ||
+    providerStatus === 403 ||
+    providerStatus === 422;
+
+  if (definitiveRejection) {
+    await completeMercadoPagoPreferenceOperation({
+      operationId,
+      gymId: tenantId,
+      status: "failed",
+      preferenceId: null,
+    });
+
+    console.warn("[MP PREFERENCE REJECTED]", {
+      gymId: tenantId,
+      operationId,
+      httpStatus: providerStatus,
+    });
+    return res.status(502).json({
+      code: "MP_PREFERENCE_REJECTED",
+      error: "Mercado Pago rechazo la solicitud de pago. Intente nuevamente o contacte al gimnasio.",
+    });
+  }
+  // Preserve uncertain operations for reconciliation.
+  throw new Error("Mercado Pago preference request failed");
+}
+
       preference = await mpResponse.json();
       if (typeof preference?.id === "string" && preference.id.trim()) {
         knownPreferenceId = preference.id;
