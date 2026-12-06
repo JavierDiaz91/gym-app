@@ -21,6 +21,10 @@ let locked;
 let queries;
 let providerCalls;
 let providerResponse;
+let sellerResponse;
+let sellerStatus;
+let sellerCalls;
+let originalEnvironment;
 
 const originalFetch = global.fetch;
 
@@ -103,6 +107,9 @@ const {
 
 // Configuracion inicial de cada prueba.
 test.beforeEach(() => {
+  originalEnvironment = { ...process.env };
+  delete process.env.MP_OAUTH_REQUEST_TEST_TOKEN;
+  process.env.MP_OAUTH_ALLOWED_TEST_SELLER_ID = SELLER_ID;
   process.env.MP_TOKEN_ENCRYPTION_KEY =
     randomBytes(32).toString("hex");
 
@@ -147,7 +154,25 @@ test.beforeEach(() => {
     live_mode: false,
   };
 
-  global.fetch = async () => {
+  sellerCalls = 0;
+  sellerStatus = 200;
+  sellerResponse = { id: SELLER_ID, site_id: "MLA", tags: ["test_user"] };
+
+  global.fetch = async (url, options) => {
+    if (url === "https://api.mercadopago.com/users/me") {
+      sellerCalls++;
+      assert.equal(options.method, "GET");
+      assert.equal(options.headers.Authorization, `Bearer ${providerResponse.access_token}`);
+      assert.equal(options.redirect, "error");
+      return new Response(JSON.stringify(sellerResponse), {
+        status: sellerStatus,
+        headers: { "Content-Type": "application/json" },
+      });
+    }
+    assert.equal(url, "https://api.mercadopago.com/oauth/token");
+    assert.equal(options.method, "POST");
+    assert.equal(options.body.get("grant_type"), "refresh_token");
+    assert.equal(options.body.get("refresh_token"), "REFRESH-ORIGINAL");
     providerCalls++;
 
     return new Response(
@@ -166,10 +191,10 @@ test.beforeEach(() => {
 test.afterEach(() => {
   global.fetch = originalFetch;
 
-  delete process.env.MP_TOKEN_ENCRYPTION_KEY;
-  delete process.env.MP_CLIENT_ID;
-  delete process.env.MP_CLIENT_SECRET;
-  delete process.env.MP_OAUTH_TEST_MODE;
+  for (const key of ["MP_TOKEN_ENCRYPTION_KEY", "MP_CLIENT_ID", "MP_CLIENT_SECRET", "MP_OAUTH_TEST_MODE", "MP_OAUTH_REQUEST_TEST_TOKEN", "MP_OAUTH_ALLOWED_TEST_SELLER_ID"]) {
+    if (originalEnvironment[key] === undefined) delete process.env[key];
+    else process.env[key] = originalEnvironment[key];
+  }
 });
 
 // Forzar vencimiento de un token.
@@ -218,6 +243,7 @@ test("refreshes expired credentials", async () => {
   const token = await getMercadoPagoAccessToken(GYM_ID);
 
   assert.equal(token, "TEST-ACCESS-RENOVADO");
+  assert.equal(sellerCalls, 2);
   assert.equal(providerCalls, 1);
   assert.equal(locked, false);
 });
@@ -264,6 +290,7 @@ test("refreshes credentials close to expiration", async () => {
   const token = await getMercadoPagoAccessToken(GYM_ID);
 
   assert.equal(token, "TEST-ACCESS-RENOVADO");
+  assert.equal(sellerCalls, 2);
   assert.equal(providerCalls, 1);
 });
 
@@ -441,6 +468,7 @@ test("accepts production tokens in production mode", async () => {
   const token = await getMercadoPagoAccessToken(GYM_ID);
 
   assert.equal(token, "APP_USR-ACCESS-RENOVADO");
+  assert.equal(sellerCalls, 0);
   assert.equal(providerCalls, 1);
   assert.equal(locked, false);
 });
@@ -630,3 +658,26 @@ test("rejects contradictory TEST token with live_mode true", async () => {
   assert.equal(providerCalls, 1);
   assert.equal(locked, false);
 });
+
+// Regresiones: verificar el vendedor real mediante respuestas HTTP simuladas.
+for (const [name, change] of [
+  ["rejects an unauthorized seller identity", () => { sellerResponse.id = "999999999"; }],
+  ["rejects a seller outside Argentina", () => { sellerResponse.site_id = "MLB"; }],
+  ["rejects a non-test seller", () => { sellerResponse.tags = []; }],
+  ["rejects failed seller verification", () => { sellerStatus = 503; }],
+  ["rejects missing allowed seller configuration", () => { delete process.env.MP_OAUTH_ALLOWED_TEST_SELLER_ID; }],
+]) {
+  test(name, async () => {
+    expireToken();
+    const originalAccess = config.access_token;
+    const originalRefresh = config.refresh_token;
+    change();
+    await assert.rejects(() => getMercadoPagoAccessToken(GYM_ID), { code: "ACCOUNT_MISMATCH" });
+    assert.equal(providerCalls, 1);
+    assert.equal(sellerCalls, name.includes("missing allowed") ? 0 : 1);
+    assert.equal(config.access_token, originalAccess);
+    assert.equal(config.refresh_token, originalRefresh);
+    assert.equal(locked, false);
+    assert.equal(queries.some(q => /SET\s+access_token\s*=/.test(q.text)), false);
+  });
+}

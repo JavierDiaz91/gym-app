@@ -4258,3 +4258,95 @@ export async function getMercadoPagoConnectionStatusAction(): Promise<{
     return { status: "unavailable" };
   }
 }
+export async function disconnectMercadoPagoAction(): Promise<{
+  success: boolean;
+  code?: string;
+  error?: string;
+}> {
+  try {
+    const session = await requireGymAdminSession();
+
+    await requireModuleAccess(session, "payments");
+
+    const config = getMercadoPagoOAuthConfig();
+
+    const response = await fetch(
+      `${config.apiOrigin}/api/mercadopago/disconnect`,
+      {
+        method: "POST",
+        headers: await getApiAuthHeaders(),
+        cache: "no-store",
+        redirect: "error",
+        signal: AbortSignal.timeout(60000),
+      }
+    );
+
+    const result = await response.json().catch(() => null);
+
+    if (
+      response.ok &&
+      result?.success === true &&
+      result?.status === "not_connected" &&
+      [
+        "DISCONNECTED",
+        "ALREADY_DISCONNECTED",
+        "NOT_CONNECTED",
+      ].includes(result.code)
+    ) {
+      return {
+        success: true,
+        code: result.code,
+      };
+    }
+
+    if (
+      response.status === 409 &&
+      result?.code === "PENDING_ORDERS"
+    ) {
+      return {
+        success: false,
+        code: "PENDING_ORDERS",
+        error:
+          "Existen órdenes pendientes de pago o revisión. Resolvelas antes de desconectar Mercado Pago.",
+      };
+    }
+    if (
+      response.status === 409 &&
+      result?.code === "PENDING_ORDERS"
+    ) {
+      return {
+        success: false,
+        code: "PENDING_ORDERS",
+        error:
+          "Existen órdenes pendientes de pago o revisión. Resolvelas antes de desconectar Mercado Pago.",
+      };
+    }
+
+    if (
+      response.status === 409 &&
+      result?.code === "PENDING_PREFERENCES"
+    ) {
+      return {
+        success: false,
+        code: "PENDING_PREFERENCES",
+        error:
+          "Existen operaciones de pago pendientes de confirmación o revisión. Resolvelas antes de desconectar Mercado Pago.",
+      };
+    }
+
+    return {
+      success: false,
+      code: "MP_DISCONNECT_ERROR",
+      error:
+        "No se pudo confirmar la desconexión. Verificá el estado de la cuenta.",
+    };
+
+  } catch {
+    return {
+      success: false,
+      code: "MP_DISCONNECT_UNAVAILABLE",
+      error:
+        "No se pudo confirmar la operación. Verificá la conexión antes de reintentar.",
+    };
+  }
+}

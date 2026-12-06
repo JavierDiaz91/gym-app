@@ -20,6 +20,11 @@ function sha256(value) {
     .digest("hex");
 }
 
+function isConsumeQuery(text) {
+  return /^\s*WITH authorized_gym AS MATERIALIZED/.test(text) &&
+    /UPDATE public\.mercadopago_oauth_states/.test(text);
+}
+
 require.cache[dbPath] = {
   id: dbPath,
   filename: dbPath,
@@ -31,15 +36,18 @@ require.cache[dbPath] = {
       queries.push({ text, values });
 
       // Generar una autorizacion.
-      if (/^\s*INSERT INTO/.test(text)) {
+      if (
+        /^\s*WITH authorized_gym AS MATERIALIZED/.test(text) &&
+        /INSERT INTO public\.mercadopago_oauth_states/.test(text)
+      ) {
         const [
+          gymId,
+          userId,
+          sessionVersion,
           hash,
           browserBindingHash,
           encryptedVerifier,
           expirationMinutes,
-          gymId,
-          userId,
-          sessionVersion,
         ] = values;
 
         if (
@@ -59,6 +67,7 @@ require.cache[dbPath] = {
           gym_id: gymId,
           user_id: userId,
           session_version: sessionVersion,
+          mp_oauth_generation: currentUser.oauthGeneration,
           expires_at:
             currentTime + expirationMinutes * 60000,
           consumed_at: null,
@@ -68,8 +77,14 @@ require.cache[dbPath] = {
       }
 
       // Consumir una autorizacion.
-      if (/^\s*UPDATE/.test(text)) {
-        const [hash, browserBindingHash, gymId, userId, sessionVersion] = values;
+      if (isConsumeQuery(text)) {
+        const [
+          gymId,
+          userId,
+          sessionVersion,
+          hash,
+          browserBindingHash,
+        ] = values;
         const state = states.get(hash);
 
         if (
@@ -78,6 +93,7 @@ require.cache[dbPath] = {
           state.gym_id !== gymId ||
           state.user_id !== userId ||
           state.session_version !== sessionVersion ||
+          state.mp_oauth_generation !== currentUser.oauthGeneration ||
           state.consumed_at !== null ||
           state.expires_at <= currentTime ||
           state.user_id !== currentUser.id ||
@@ -123,7 +139,7 @@ const {
   generateMercadoPagoBrowserBinding,
   generateMercadoPagoPkceChallenge,
   cleanupMercadoPagoOAuthStates,
-} = require("../dist/services/mercadopago-oauth-state.js"); require("../dist/services/mercadopago-oauth-state.js");
+} = require("../dist/services/mercadopago-oauth-state.js");
 
 test.beforeEach(() => {
   process.env.MP_TOKEN_ENCRYPTION_KEY =
@@ -143,6 +159,7 @@ test.beforeEach(() => {
     role: "admin",
     gymStatus: "active",
     paymentsEnabled: true,
+    oauthGeneration: 0,
   };
 });
 
@@ -219,6 +236,7 @@ test("consumes a valid OAuth state", async () => {
     userId: USER_ID,
     sessionVersion: SESSION_VERSION,
     codeVerifier: result.codeVerifier,
+    oauthGeneration: 0,
   });
 
   assert.match(result.codeVerifier, /^[A-Za-z0-9_-]{43}$/);
@@ -438,7 +456,7 @@ test("requires active gym in OAuth consumption SQL", async () => {
   );
 
   const updateQuery = queries.find(
-    (query) => /^\s*UPDATE/.test(query.text)
+    (query) => isConsumeQuery(query.text)
   );
 
   assert.ok(updateQuery);
@@ -619,7 +637,7 @@ test("requires browser binding hash in OAuth creation SQL", async () => {
   );
 
   assert.equal(
-    queries[0].values[1],
+    queries[0].values[4],
     sha256(browserBinding)
   );
 });
@@ -633,7 +651,7 @@ test("requires browser binding hash in OAuth consumption SQL", async () => {
   );
 
   const updateQuery = queries.find(
-    (query) => /^\s*UPDATE/.test(query.text)
+    (query) => isConsumeQuery(query.text)
   );
 
   assert.ok(updateQuery);
@@ -644,7 +662,7 @@ test("requires browser binding hash in OAuth consumption SQL", async () => {
   );
 
   assert.equal(
-    updateQuery.values[1],
+    updateQuery.values[4],
     sha256(browserBinding)
   );
 });
@@ -676,12 +694,15 @@ for (const [field, value] of [
 test("requires authenticated context in OAuth consumption SQL", async () => {
   const state = await createState();
   await consumeMercadoPagoOAuthState(state, browserBinding);
-  const query = queries.find(q => /^\s*UPDATE/.test(q.text));
+  const query = queries.find(q => isConsumeQuery(q.text));
   assert.ok(query);
-  assert.match(query.text, /AND\s+s\.gym_id\s*=\s*\?/);
-  assert.match(query.text, /AND\s+s\.user_id\s*=\s*\?/);
-  assert.match(query.text, /AND\s+s\.session_version\s*=\s*\?/);
-  assert.deepEqual(query.values, [sha256(state), sha256(browserBinding), GYM_ID, USER_ID, SESSION_VERSION]);
+  assert.match(query.text, /WHERE\s+g\.id\s*=\s*\?/);
+  assert.match(query.text, /AND\s+s\.gym_id\s*=\s*a\.gym_id/);
+  assert.match(query.text, /AND\s+u\.id\s*=\s*\?/);
+  assert.match(query.text, /AND\s+s\.user_id\s*=\s*a\.user_id/);
+  assert.match(query.text, /AND\s+u\.session_version\s*=\s*\?/);
+  assert.match(query.text, /AND\s+s\.session_version\s*=\s*a\.session_version/);
+  assert.deepEqual(query.values, [GYM_ID, USER_ID, SESSION_VERSION, sha256(state), sha256(browserBinding)]);
 });
 
 test("rejects invalid consumption context before querying SQL", async () => {
@@ -791,7 +812,7 @@ test("requires enabled payments module in OAuth consumption SQL", async () => {
   );
 
   const updateQuery = queries.find(
-    query => /^\s*UPDATE/.test(query.text)
+    query => isConsumeQuery(query.text)
   );
 
   assert.ok(updateQuery);
@@ -972,4 +993,35 @@ test("PKCE allows only one concurrent OAuth consumption", async () => {
     ),
     created.codeChallenge
   );
+});
+
+
+// OAuth generation regression tests.
+test("rejects OAuth states from a previous generation without consuming them", async () => {
+  const state = await createState();
+  currentUser.oauthGeneration++;
+  await assert.rejects(
+    () => consumeMercadoPagoOAuthState(state, browserBinding),
+    { code: "OAUTH_STATE_REJECTED" }
+  );
+  assert.equal(states.get(sha256(state)).consumed_at, null);
+});
+
+test("accepts a fresh OAuth state after generation changes", async () => {
+  currentUser.oauthGeneration = 2;
+  const state = await createState();
+  assert.equal(states.get(sha256(state)).mp_oauth_generation, 2);
+  const result = await consumeMercadoPagoOAuthState(state, browserBinding);
+  assert.equal(result.oauthGeneration, 2);
+});
+
+test("requires generation matching and gym locking in OAuth SQL", async () => {
+  const state = await createState();
+  await consumeMercadoPagoOAuthState(state, browserBinding);
+  assert.match(queries[0].text, /g\.mp_oauth_generation/);
+  assert.match(queries[0].text, /FOR UPDATE OF g/);
+  const query = queries.find(q => isConsumeQuery(q.text));
+  assert.ok(query);
+  assert.match(query.text, /FOR UPDATE OF g/);
+  assert.match(query.text, /s\.mp_oauth_generation\s*=\s*a\.mp_oauth_generation/);
 });

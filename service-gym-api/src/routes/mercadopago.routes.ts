@@ -9,8 +9,12 @@ import {
 
 import {
   mercadoPagoConnectionStatus,
+  disconnectMercadoPago,
 } from "../controllers/mercadopago-connection.controller";
-import { reconcileOrder } from "../controllers/mercadopago-reconciliation.controller";
+
+import {
+  reconcileOrder,
+} from "../controllers/mercadopago-reconciliation.controller";
 
 import {
   authenticate,
@@ -44,6 +48,16 @@ router.post(
   connectMercadoPago
 );
 
+// Desconectar Mercado Pago de forma segura.
+router.post(
+  "/disconnect",
+  authenticate,
+  checkTenantStatus,
+  requireRole("admin"),
+  requireModule("payments"),
+  disconnectMercadoPago
+);
+
 // Callback OAuth autenticado desde Next.js.
 router.post(
   "/callback",
@@ -64,6 +78,7 @@ router.post(
   createPreference
 );
 
+// Conciliacion manual de ordenes.
 router.post(
   "/reconcile-order",
   authenticate,

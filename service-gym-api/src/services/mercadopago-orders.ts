@@ -231,6 +231,7 @@ export async function createMercadoPagoOrder(
       AND s.status IN ('active', 'scheduled')
       AND s.end_date > public.kivra_today()
       AND c.live_mode = true
+      AND c.disconnected_at IS NULL
     LIMIT 1
   `;
 
