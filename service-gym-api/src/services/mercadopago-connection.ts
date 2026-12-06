@@ -19,9 +19,10 @@ export async function getMercadoPagoConnectionStatus(
   }
 
   try {
-    // Consultar exclusivamente la cuenta del gimnasio.
     const rows = await sql`
-      SELECT mp_user_id
+      SELECT
+        mp_user_id,
+        disconnected_at
       FROM public.tenant_payment_configs
       WHERE tenant_id = ${String(gymId)}
         AND provider = 'mercadopago'
@@ -36,6 +37,12 @@ export async function getMercadoPagoConnectionStatus(
       return "unavailable";
     }
 
+    // Una cuenta desconectada localmente no debe
+    // mostrarse como vinculada.
+    if (rows[0].disconnected_at != null) {
+      return "not_connected";
+    }
+
     const sellerId = String(
       rows[0].mp_user_id ?? ""
     ).trim();
@@ -44,12 +51,9 @@ export async function getMercadoPagoConnectionStatus(
       return "reauthorization_required";
     }
 
-    // Reutilizar el servicio seguro de credenciales.
-    // Si corresponde, renovara el token automaticamente.
     const accessToken =
       await getMercadoPagoAccessToken(gymId);
 
-    // Verificar la cuenta directamente con Mercado Pago.
     const response = await fetch(
       "https://api.mercadopago.com/users/me",
       {
@@ -63,8 +67,6 @@ export async function getMercadoPagoConnectionStatus(
       }
     );
 
-    // No confundir un error del proveedor con
-    // una cuenta definitivamente desvinculada.
     if (!response.ok) {
       return "unavailable";
     }
@@ -72,6 +74,29 @@ export async function getMercadoPagoConnectionStatus(
     const account = await response.json();
 
     if (String(account?.id ?? "") !== sellerId) {
+      return "unavailable";
+    }
+
+    // Confirmar que la cuenta sigue habilitada
+    // despues de consultar al proveedor.
+    const [currentConfig] = await sql`
+      SELECT mp_user_id, disconnected_at
+      FROM public.tenant_payment_configs
+      WHERE tenant_id = ${String(gymId)}
+        AND provider = 'mercadopago'
+      LIMIT 1
+    `;
+
+    if (
+      !currentConfig ||
+      currentConfig.disconnected_at != null
+    ) {
+      return "not_connected";
+    }
+
+    if (
+      String(currentConfig.mp_user_id ?? "") !== sellerId
+    ) {
       return "unavailable";
     }
 

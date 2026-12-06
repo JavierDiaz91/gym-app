@@ -778,7 +778,27 @@ export const createPreference = async (req: AuthenticatedRequest, res: Response)
         error: "El socio no tiene un correo electrónico registrado.",
       });
     }
+    // Verificar que el gimnasio no haya desconectado
+// Mercado Pago antes de preparar una membresia.
+const [paymentConfig] = await sql`
+  SELECT
+    mp_user_id,
+    disconnected_at
+  FROM public.tenant_payment_configs
+  WHERE tenant_id = ${String(member.gym_id)}
+    AND provider = 'mercadopago'
+  LIMIT 1
+`;
 
+if (
+  paymentConfig &&
+  paymentConfig.disconnected_at != null
+) {
+  return res.status(409).json({
+    code: "MP_ACCOUNT_DISCONNECTED",
+    error: "El gimnasio tiene Mercado Pago desconectado.",
+  });
+}
     let plan = null;
 
     if (planId) {
@@ -986,6 +1006,23 @@ if (useTestCredentials) {
     const pendingUrl = `${publicUrl}/api/payments/return?status=pending&target=${returnTarget}`;
     const webhookUrl = `${publicUrl}/api/payments/webhook?source_news=webhooks`;
 
+    const [currentPaymentConfig] = await sql`
+  SELECT disconnected_at
+  FROM public.tenant_payment_configs
+  WHERE tenant_id = ${tenantIdParam}
+    AND provider = 'mercadopago'
+  LIMIT 1
+`;
+
+if (
+  currentPaymentConfig &&
+  currentPaymentConfig.disconnected_at != null
+) {
+  return res.status(409).json({
+    code: "MP_ACCOUNT_DISCONNECTED",
+    error: "El gimnasio tiene Mercado Pago desconectado.",
+  });
+}
     const mpResponse = await fetch(
   "https://api.mercadopago.com/checkout/preferences",
   {
