@@ -116,6 +116,8 @@ export default async function MembershipPage() {
   let payments: PaymentData[] = [];
   let upcoming: SubscriptionData | null = null;
   let usedEntries: number | null = null;
+  let expiredMembership: { plan_name: string; start_date: string; end_date: string } | null = null;
+  let memberStatus: string | null = null;
 
   try {
     // 1. Obtener datos de la membresía + estado del socio (m.status)
@@ -135,12 +137,30 @@ const subResult = await sql`
     AND s.status IN ('active', 'scheduled')
     AND s.start_date <= CURRENT_DATE
     AND s.end_date > CURRENT_DATE
-  ORDER BY s.end_date DESC
+  ORDER BY CASE WHEN s.payment_status = 'paid' THEN 0 ELSE 1 END, s.start_date DESC, s.id DESC
   LIMIT 1
 `;
 
 const subRows = Array.isArray(subResult) ? subResult : (subResult as any).rows || [];
 subscription = (subRows[0] as SubscriptionData) || null;
+const [memberInfo] = await sql`
+  SELECT m.status AS member_status, previous.plan_name, previous.start_date, previous.end_date
+  FROM members m
+  LEFT JOIN LATERAL (
+    SELECT p.name AS plan_name, s.start_date, s.end_date
+    FROM subscriptions s
+    JOIN membership_plans p ON p.id = s.plan_id AND p.gym_id = m.gym_id
+    WHERE s.member_id = m.id AND s.payment_status = 'paid'
+      AND s.status IN ('active', 'scheduled', 'expired') AND s.end_date <= CURRENT_DATE
+    ORDER BY s.end_date DESC, s.id DESC LIMIT 1
+  ) previous ON TRUE
+  WHERE m.user_id = ${userId} AND m.gym_id = ${session.gymId}
+  LIMIT 1
+`;
+memberStatus = memberInfo?.member_status ?? null;
+if (!subscription && memberInfo?.end_date) {
+  expiredMembership = { plan_name: String(memberInfo.plan_name), start_date: memberInfo.start_date, end_date: memberInfo.end_date };
+}
 if (subscription?.access_mode === "entry_pack" && Number.isSafeInteger(Number(subscription.subscription_id))) {
   const attendanceResult = await sql`
     SELECT COUNT(*)::int AS used
@@ -187,7 +207,7 @@ if (subscription?.access_mode === "entry_pack" && Number.isSafeInteger(Number(su
   }
 
   // Evaluar si la cuenta está suspendida o la cuota vencida
-  const isSuspended = subscription?.member_status === "suspended" || subscription?.member_status === "inactive";
+  const isSuspended = ["suspended", "inactive"].includes(subscription?.member_status ?? memberStatus ?? "");
   const isDateExpired = !subscription || subscription.payment_status !== "paid";
 
   const isBlocked = isSuspended || isDateExpired;
@@ -212,9 +232,9 @@ if (subscription?.access_mode === "entry_pack" && Number.isSafeInteger(Number(su
         </p>
       </div>
 
-      {!subscription && (
+      {!subscription && !isSuspended && !upcoming && (
         <div className="rounded-xl border border-primary/30 bg-primary/5 p-4 sm:p-5 space-y-3">
-          <h2 className="font-semibold">Empezá a entrenar en tu gimnasio</h2>
+          <h2 className="font-semibold">{expiredMembership ? "Renová tu membresía" : "Elegí tu membresía"}</h2>
           <p className="text-sm text-muted-foreground">{directCheckoutEnabled ? (paymentAvailable ? "Elegí una membresía de tu gimnasio y pagala online con Mercado Pago. Se habilitará cuando el pago quede confirmado." : "Explorá los planes disponibles y consultá con la administración para abonar tu membresía.") : "Explorá los planes disponibles y solicitá el que prefieras. Tu gimnasio confirmará la asignación y el pago."}</p>
           <Link href="/miembro/planes" className="inline-flex rounded-lg bg-primary px-4 py-2.5 text-sm font-semibold text-primary-foreground">Ver planes de mi gimnasio</Link>
         </div>
@@ -228,7 +248,7 @@ if (subscription?.access_mode === "entry_pack" && Number.isSafeInteger(Number(su
               Plan Actual
             </span>
             <h2 className="text-2xl font-bold text-foreground mt-1">
-              {subscription?.plan_name || "Sin membresía vigente"}
+              {subscription?.plan_name || expiredMembership?.plan_name || "Sin membresía vigente"}
             </h2>
             {subscription?.description && (
               <p className="text-sm text-muted-foreground mt-1">
@@ -241,7 +261,7 @@ if (subscription?.access_mode === "entry_pack" && Number.isSafeInteger(Number(su
             {isBlocked ? (
               <span className="inline-flex max-w-full items-center gap-1.5 rounded-full border border-amber-500/30 bg-amber-500/10 px-3 py-1 text-xs font-semibold text-amber-500">
                 <AlertTriangle className="w-4 h-4" /> 
-                {isSuspended ? "Cuenta suspendida" : subscription?.payment_status === "pending" ? "Pendiente de pago" : "Sin membresía pagada vigente"}
+                {isSuspended ? "Cuenta suspendida" : subscription?.payment_status === "pending" ? "Pendiente de pago" : expiredMembership ? "Membresía vencida" : "Sin membresía pagada vigente"}
               </span>
             ) : (
               <span className="px-3 py-1 bg-emerald-500/10 text-emerald-600 border border-emerald-500/20 rounded-full text-xs font-semibold flex items-center gap-1.5">
@@ -252,7 +272,7 @@ if (subscription?.access_mode === "entry_pack" && Number.isSafeInteger(Number(su
         </div>
 
         {/* Banner de Regularización / Pagar con Mercado Pago */}
-        {isBlocked && !isFlexible && subscription?.payment_status === "pending" && !upcoming && (
+        {isBlocked && !isSuspended && !isFlexible && subscription?.payment_status === "pending" && !upcoming && (
           <div className="rounded-xl border border-amber-500/20 bg-amber-500/5 p-4 sm:p-5 flex flex-col md:flex-row md:items-center justify-between gap-4">
             <div className="flex min-w-0 items-start gap-3">
               <div className="shrink-0 rounded-lg bg-amber-500/10 p-3 text-amber-500">
@@ -263,7 +283,7 @@ if (subscription?.access_mode === "entry_pack" && Number.isSafeInteger(Number(su
                   Regularizá tu cuenta para entrenar
                 </h4>
                 <p className="mt-1 text-xs leading-relaxed text-muted-foreground">
-                  Aboná tu cuota mensual para volver a habilitar tu acceso a las rutinas del gimnasio.
+                  {paymentAvailable ? "Aboná tu cuota mensual para habilitar tu acceso a las rutinas del gimnasio." : "Consultá con la administración para abonar tu cuota en el gimnasio."}
                 </p>
               </div>
             </div>
@@ -337,7 +357,7 @@ if (subscription?.access_mode === "entry_pack" && Number.isSafeInteger(Number(su
             <div>
               <p className="text-xs text-muted-foreground">Fecha de Inicio</p>
               <p className="font-medium text-sm">
-                {formatDate(subscription?.start_date)}
+                {formatDate(subscription?.start_date ?? expiredMembership?.start_date)}
               </p>
             </div>
           </div>
@@ -347,7 +367,7 @@ if (subscription?.access_mode === "entry_pack" && Number.isSafeInteger(Number(su
             <div>
               <p className="text-xs text-muted-foreground">Fecha de Vencimiento</p>
               <p className="font-medium text-sm">
-                {formatDate(subscription?.end_date)}
+                {formatDate(subscription?.end_date ?? expiredMembership?.end_date)}
               </p>
             </div>
           </div>
@@ -368,7 +388,7 @@ if (subscription?.access_mode === "entry_pack" && Number.isSafeInteger(Number(su
             <p>Vencimiento: {formatDate(upcoming.end_date)}</p>
             <p>Precio del plan: ${Number(upcoming.price).toLocaleString("es-AR")}</p>
           </div>
-          {upcoming.payment_status === "pending" && upcoming.access_mode !== "entry_pack" && upcoming.access_mode !== "fixed_days" && (
+          {!isSuspended && upcoming.payment_status === "pending" && upcoming.access_mode !== "entry_pack" && upcoming.access_mode !== "fixed_days" && (
             <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-4 rounded-lg border border-amber-500/20 bg-amber-500/5 p-4">
               <p className="text-sm text-muted-foreground">
                 {paymentAvailable ? "Tu renovación está pendiente de pago. Podés abonarla en el gimnasio o pagarla ahora con Mercado Pago." : "Tu renovación está pendiente de pago. Consultá con la administración para abonarla en el gimnasio."}
