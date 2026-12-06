@@ -105,13 +105,20 @@ export async function disconnectMercadoPago(
           status: "not_connected",
           message: "Mercado Pago ya se encuentra desconectado.",
         });
-
       case "PENDING_ORDERS":
         return res.status(409).json({
           success: false,
           code: "PENDING_ORDERS",
           error:
             "Existen ordenes pendientes de pago o revision. Debe resolverlas antes de desconectar Mercado Pago.",
+        });
+
+      case "PENDING_PREFERENCES":
+        return res.status(409).json({
+          success: false,
+          code: "PENDING_PREFERENCES",
+          error:
+            "Existen operaciones de pago pendientes de confirmacion o revision. Debe resolverlas antes de desconectar Mercado Pago.",
         });
 
       case "FORBIDDEN":

@@ -4310,16 +4310,27 @@ export async function disconnectMercadoPagoAction(): Promise<{
           "Existen órdenes pendientes de pago o revisión. Resolvelas antes de desconectar Mercado Pago.",
       };
     }
-
     if (
-      response.status === 401 ||
-      response.status === 403
+      response.status === 409 &&
+      result?.code === "PENDING_ORDERS"
     ) {
       return {
         success: false,
-        code: "FORBIDDEN",
+        code: "PENDING_ORDERS",
         error:
-          "No tenés permisos para realizar esta operación.",
+          "Existen órdenes pendientes de pago o revisión. Resolvelas antes de desconectar Mercado Pago.",
+      };
+    }
+
+    if (
+      response.status === 409 &&
+      result?.code === "PENDING_PREFERENCES"
+    ) {
+      return {
+        success: false,
+        code: "PENDING_PREFERENCES",
+        error:
+          "Existen operaciones de pago pendientes de confirmación o revisión. Resolvelas antes de desconectar Mercado Pago.",
       };
     }
 

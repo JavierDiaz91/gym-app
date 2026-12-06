@@ -196,8 +196,10 @@ export function ConnectMercadoPagoButton() {
           result.error ||
             "No se pudo confirmar la desconexión."
         );
-
-        if (result.code !== "PENDING_ORDERS") {
+        if (
+          result.code !== "PENDING_ORDERS" &&
+          result.code !== "PENDING_PREFERENCES"
+        ) {
           setDialogOpen(false);
           setStatus("unavailable");
         }
