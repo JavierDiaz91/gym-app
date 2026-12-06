@@ -623,8 +623,11 @@ const rows = await sql`
       updated_at = NOW()
 
     WHERE tenant_payment_configs.provider = 'mercadopago'
-      AND tenant_payment_configs.mp_user_id = EXCLUDED.mp_user_id
-      AND tenant_payment_configs.live_mode = EXCLUDED.live_mode
+  AND tenant_payment_configs.mp_user_id = EXCLUDED.mp_user_id
+  AND (
+    tenant_payment_configs.live_mode IS NULL
+    OR tenant_payment_configs.live_mode = EXCLUDED.live_mode
+  )
 
     RETURNING id, tenant_id, mp_user_id
   ),
