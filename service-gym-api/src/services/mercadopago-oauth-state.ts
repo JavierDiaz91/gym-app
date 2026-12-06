@@ -1,4 +1,3 @@
-
 import { randomBytes, createHash } from "node:crypto";
 import { sql } from "../db/neon";
 
@@ -26,6 +25,7 @@ export interface CreatedOAuthState {
 
 export interface ConsumedOAuthState extends OAuthContext {
   codeVerifier: string;
+  oauthGeneration: number;
 }
 
 export class MercadoPagoOAuthStateError extends Error {
@@ -72,9 +72,7 @@ export function generateMercadoPagoPkceChallenge(
     .digest("base64url");
 }
 
-function validateInput(
-  input: OAuthContext
-): void {
+function validateInput(input: OAuthContext): void {
   if (
     !Number.isSafeInteger(input.gymId) ||
     input.gymId <= 0 ||
@@ -109,7 +107,6 @@ export async function createMercadoPagoOAuthState(
     input.browserBinding
   );
 
-  // Generar un verificador PKCE independiente.
   const codeVerifier =
     randomBytes(32).toString("base64url");
 
@@ -124,6 +121,27 @@ export async function createMercadoPagoOAuthState(
     );
 
   const rows = await sql`
+    WITH authorized_gym AS MATERIALIZED (
+      SELECT
+        g.id AS gym_id,
+        u.id AS user_id,
+        u.session_version,
+        g.mp_oauth_generation
+      FROM public.users AS u
+      INNER JOIN public.gyms AS g
+        ON g.id = u.gym_id
+      WHERE g.id = ${input.gymId}
+        AND u.id = ${input.userId}
+        AND u.session_version = ${input.sessionVersion}
+        AND u.role = 'admin'
+        AND g.status = 'active'
+        AND public.kivra_gym_module_enabled(
+          g.id,
+          'payments'::text,
+          'admin'::text
+        ) = true
+      FOR UPDATE OF g
+    )
     INSERT INTO public.mercadopago_oauth_states (
       state_hash,
       browser_binding_hash,
@@ -131,32 +149,22 @@ export async function createMercadoPagoOAuthState(
       gym_id,
       user_id,
       session_version,
+      mp_oauth_generation,
       expires_at
     )
     SELECT
       ${stateHash},
       ${browserBindingHash},
       ${encryptedVerifier},
-      g.id,
-      u.id,
-      u.session_version,
+      gym_id,
+      user_id,
+      session_version,
+      mp_oauth_generation,
       NOW() + (
         ${STATE_EXPIRATION_MINUTES}
         * INTERVAL '1 minute'
       )
-    FROM public.users AS u
-    INNER JOIN public.gyms AS g
-      ON g.id = ${input.gymId}
-    WHERE u.id = ${input.userId}
-      AND u.session_version = ${input.sessionVersion}
-      AND u.role = 'admin'
-      AND u.gym_id = g.id
-      AND g.status = 'active'
-      AND public.kivra_gym_module_enabled(
-        g.id,
-        'payments'::text,
-        'admin'::text
-      ) = true
+    FROM authorized_gym
     RETURNING state_hash
   `;
 
@@ -167,7 +175,6 @@ export async function createMercadoPagoOAuthState(
     );
   }
 
-  // El verificador nunca se devuelve al navegador.
   return {
     state,
     codeChallenge,
@@ -199,32 +206,43 @@ export async function consumeMercadoPagoOAuthState(
   const browserBindingHash = hashState(browserBinding);
 
   const rows = await sql`
+    WITH authorized_gym AS MATERIALIZED (
+      SELECT
+        g.id AS gym_id,
+        u.id AS user_id,
+        u.session_version,
+        g.mp_oauth_generation
+      FROM public.users AS u
+      INNER JOIN public.gyms AS g
+        ON g.id = u.gym_id
+      WHERE g.id = ${context.gymId}
+        AND u.id = ${context.userId}
+        AND u.session_version = ${context.sessionVersion}
+        AND u.role = 'admin'
+        AND g.status = 'active'
+        AND public.kivra_gym_module_enabled(
+          g.id,
+          'payments'::text,
+          'admin'::text
+        ) = true
+      FOR UPDATE OF g
+    )
     UPDATE public.mercadopago_oauth_states AS s
     SET consumed_at = NOW()
-    FROM public.users AS u
-    INNER JOIN public.gyms AS g
-      ON g.id = u.gym_id
+    FROM authorized_gym AS a
     WHERE s.state_hash = ${stateHash}
       AND s.browser_binding_hash = ${browserBindingHash}
-      AND s.gym_id = ${context.gymId}
-      AND s.user_id = ${context.userId}
-      AND s.session_version = ${context.sessionVersion}
+      AND s.gym_id = a.gym_id
+      AND s.user_id = a.user_id
+      AND s.session_version = a.session_version
+      AND s.mp_oauth_generation = a.mp_oauth_generation
       AND s.consumed_at IS NULL
       AND s.expires_at > NOW()
-      AND u.id = s.user_id
-      AND u.session_version = s.session_version
-      AND u.role = 'admin'
-      AND u.gym_id = s.gym_id
-      AND g.status = 'active'
-      AND public.kivra_gym_module_enabled(
-        g.id,
-        'payments'::text,
-        'admin'::text
-      ) = true
     RETURNING
       s.gym_id,
       s.user_id,
       s.session_version,
+      s.mp_oauth_generation,
       s.pkce_verifier_encrypted
   `;
 
@@ -245,6 +263,21 @@ export async function consumeMercadoPagoOAuthState(
 
   validateInput(result);
 
+  const oauthGeneration = Number(
+    row.mp_oauth_generation
+  );
+
+  if (
+    row.mp_oauth_generation == null ||
+    !Number.isSafeInteger(oauthGeneration) ||
+    oauthGeneration < 0
+  ) {
+    throw new MercadoPagoOAuthStateError(
+      "INVALID_OAUTH_GENERATION",
+      "Generacion de autorizacion invalida."
+    );
+  }
+
   let codeVerifier: string;
 
   try {
@@ -263,6 +296,7 @@ export async function consumeMercadoPagoOAuthState(
   return {
     ...result,
     codeVerifier,
+    oauthGeneration,
   };
 }
 

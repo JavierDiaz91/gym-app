@@ -561,59 +561,110 @@ if (oauthTestMode === "false" && useOAuthTestToken) {
     // antes de guardar las credenciales.
 
 const rows = await sql`
-  INSERT INTO public.tenant_payment_configs (
-    tenant_id,
-    provider,
-    access_token,
-    refresh_token,
-    public_key,
-    mp_user_id,
-    token_expires_at,
-    live_mode,
-    refresh_lock_id,
-    refresh_lock_until,
-    updated_at
-  )
-  SELECT
-    ${String(gymId)},
-    'mercadopago',
-    ${encryptedAccessToken},
-    ${encryptedRefreshToken},
-    ${publicKey},
-    ${String(data.user_id)},
-    ${tokenExpiresAt}::timestamptz,
-   ${resolvedLiveMode}::boolean,
-    NULL,
-    NULL,
-    NOW()
-  FROM public.users AS u
-  INNER JOIN public.gyms AS g
-    ON g.id = u.gym_id
-  WHERE u.id = ${stateData.userId}
-    AND u.session_version = ${stateData.sessionVersion}
-    AND u.role = 'admin'
-    AND u.gym_id = ${gymId}
-    AND g.status = 'active'
-    AND public.kivra_gym_module_enabled(
+  WITH authorized_gym AS MATERIALIZED (
+    SELECT g.id
+    FROM public.users AS u
+    INNER JOIN public.gyms AS g
+      ON g.id = u.gym_id
+    WHERE u.id = ${stateData.userId}
+      AND u.session_version = ${stateData.sessionVersion}
+      AND u.role = 'admin'
+      AND u.gym_id = ${gymId}
+      AND g.status = 'active'
+      AND g.mp_oauth_generation = ${stateData.oauthGeneration}
+      AND public.kivra_gym_module_enabled(
+        g.id,
+        'payments'::text,
+        'admin'::text
+      ) = true
+    FOR UPDATE OF g, u
+  ),
+  saved_config AS (
+    INSERT INTO public.tenant_payment_configs (
+      tenant_id,
+      provider,
+      access_token,
+      refresh_token,
+      public_key,
+      mp_user_id,
+      token_expires_at,
+      live_mode,
+      refresh_lock_id,
+      refresh_lock_until,
+      disconnected_at,
+      updated_at
+    )
+    SELECT
+      ${String(gymId)},
+      'mercadopago',
+      ${encryptedAccessToken},
+      ${encryptedRefreshToken},
+      ${publicKey},
+      ${String(data.user_id)},
+      ${tokenExpiresAt}::timestamptz,
+      ${resolvedLiveMode}::boolean,
+      NULL,
+      NULL,
+      NULL,
+      NOW()
+    FROM authorized_gym
+
+    ON CONFLICT (tenant_id)
+    DO UPDATE SET
+      access_token = EXCLUDED.access_token,
+      refresh_token = EXCLUDED.refresh_token,
+      public_key = EXCLUDED.public_key,
+      mp_user_id = EXCLUDED.mp_user_id,
+      token_expires_at = EXCLUDED.token_expires_at,
+      live_mode = EXCLUDED.live_mode,
+      refresh_lock_id = NULL,
+      refresh_lock_until = NULL,
+      disconnected_at = NULL,
+      updated_at = NOW()
+
+    WHERE tenant_payment_configs.provider = 'mercadopago'
+      AND tenant_payment_configs.mp_user_id = EXCLUDED.mp_user_id
+      AND tenant_payment_configs.live_mode = EXCLUDED.live_mode
+
+    RETURNING id, tenant_id, mp_user_id
+  ),
+  advanced_generation AS (
+    UPDATE public.gyms AS g
+    SET mp_oauth_generation = g.mp_oauth_generation + 1
+    FROM saved_config AS c
+    WHERE g.id = c.tenant_id::integer
+    RETURNING g.id, g.mp_oauth_generation
+  ),
+  audit_entry AS (
+    INSERT INTO public.saas_audit_log (
+      actor_user_id,
+      action,
+      entity_type,
+      entity_id,
+      gym_id,
+      details
+    )
+    SELECT
+      ${stateData.userId},
+      'mercadopago_connected',
+      'tenant_payment_config',
+      c.id::text,
       g.id,
-      'payments'::text,
-      'admin'::text
-    ) = true
-
-  ON CONFLICT (tenant_id)
-  DO UPDATE SET
-    access_token = EXCLUDED.access_token,
-    refresh_token = EXCLUDED.refresh_token,
-    public_key = EXCLUDED.public_key,
-    mp_user_id = EXCLUDED.mp_user_id,
-    token_expires_at = EXCLUDED.token_expires_at,
-    live_mode = EXCLUDED.live_mode,
-    refresh_lock_id = NULL,
-    refresh_lock_until = NULL,
-    updated_at = NOW()
-  WHERE tenant_payment_configs.provider = 'mercadopago'
-
-  RETURNING tenant_id
+      jsonb_build_object(
+        'provider', 'mercadopago',
+        'mp_user_id', c.mp_user_id,
+        'oauth_generation', g.mp_oauth_generation
+      )
+    FROM saved_config AS c
+    INNER JOIN advanced_generation AS g
+      ON g.id = c.tenant_id::integer
+    RETURNING id
+  )
+  SELECT c.tenant_id
+  FROM saved_config AS c
+  INNER JOIN advanced_generation AS g
+    ON g.id = c.tenant_id::integer
+  CROSS JOIN audit_entry
 `;
 
 
