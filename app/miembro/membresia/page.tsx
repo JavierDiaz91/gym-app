@@ -6,6 +6,8 @@ import {
 import { redirect } from "next/navigation";
 import Link from "next/link";
 import { sql } from "@/lib/db";
+import { formatArgentinaDateTime } from "@/lib/datetime";
+import { PrintReceiptButton, type ReceiptPayment } from "@/components/payments/PrintReceiptButton";
 import { CreditCard, Calendar, CheckCircle2, AlertTriangle, Clock, History, Lock } from "lucide-react";
 import { PayButton } from "./PayButton"; // Creamos este cliente para el botón de pago
 
@@ -36,7 +38,7 @@ function formatStatus(status: string) {
     case "rejected":
       return { text: "Fallido", className: "bg-red-500/10 text-red-600 border-red-500/20" };
     default:
-      return { text: status || "Completado", className: "bg-slate-500/10 text-slate-600 border-slate-500/20" };
+      return { text: status || "Sin confirmar", className: "bg-slate-500/10 text-slate-600 border-slate-500/20" };
   }
 }
 
@@ -70,15 +72,18 @@ interface SubscriptionData {
   remaining_days: number;
 }
 
-interface PaymentData {
-  id: number;
-  amount: number;
-  payment_date: string;
-  payment_method: string;
-  status: string;
-}
+type PaymentData = ReceiptPayment;
+const PAYMENT_PAGE_SIZE = 5;
 
-export default async function MembershipPage() {
+export default async function MembershipPage({ searchParams }: {
+  searchParams: Promise<{ page?: string | string[] }>;
+}) {
+  const { page } = await searchParams;
+  const requestedPage = typeof page === "string" && /^\d+$/.test(page) && Number.isSafeInteger(Number(page)) ? Math.max(1, Number(page)) : 1;
+  let paymentPage = 1;
+  let totalPayments = 0;
+  let totalPages = 1;
+  let historyUnavailable = false;
   const session = await getSession();
   if (!session || session.role !== "member" || session.gymId == null) redirect("/login");
 
@@ -185,29 +190,38 @@ if (subscription?.access_mode === "entry_pack" && Number.isSafeInteger(Number(su
     `;
     upcoming = (futureRows[0] as SubscriptionData) || null;
 
-    // 2. Obtener el historial de pagos
-    const payResult = await sql`
-      SELECT 
-        p.id,
-        p.amount,
-        to_char(
-  p.payment_date AT TIME ZONE 'UTC'
-    AT TIME ZONE 'America/Argentina/Buenos_Aires',
-  'YYYY-MM-DD'
-) AS payment_date,
-        p.payment_method,
-        p.status
-      FROM payments p
-      JOIN members m ON m.id = p.member_id
-      WHERE m.user_id = ${userId}
-    AND m.gym_id = ${session.gymId}
-      ORDER BY p.payment_date DESC
-      LIMIT 10
-    `;
-    
-    payments = (Array.isArray(payResult) ? payResult : (payResult as any).rows || []) as PaymentData[];
   } catch (error) {
     console.error("Error al obtener datos de membresía:", error);
+  }
+
+  // El historial se consulta independientemente de la membresía vigente.
+  try {
+    const [count] = await sql`
+      SELECT COUNT(*)::int AS total
+      FROM payments p JOIN members m ON m.id = p.member_id
+      WHERE m.user_id = ${userId} AND m.gym_id = ${session.gymId}
+    `;
+    totalPayments = Number(count?.total ?? 0);
+    totalPages = Math.max(1, Math.ceil(totalPayments / PAYMENT_PAGE_SIZE));
+    paymentPage = Math.min(requestedPage, totalPages);
+    const payResult = await sql`
+      SELECT p.id, p.amount, p.payment_method, p.status,
+        (p.payment_date AT TIME ZONE 'UTC') AS payment_date,
+        m.first_name, m.last_name, m.dni,
+        mp.name AS plan_name, g.name AS gym_name, g.logo_url
+      FROM payments p
+      JOIN members m ON m.id = p.member_id
+      JOIN gyms g ON g.id = m.gym_id
+      LEFT JOIN subscriptions s ON s.id = p.subscription_id AND s.member_id = m.id
+      LEFT JOIN membership_plans mp ON mp.id = s.plan_id AND mp.gym_id = m.gym_id
+      WHERE m.user_id = ${userId} AND m.gym_id = ${session.gymId}
+      ORDER BY p.payment_date DESC NULLS LAST, p.id DESC
+      LIMIT ${PAYMENT_PAGE_SIZE} OFFSET ${(paymentPage - 1) * PAYMENT_PAGE_SIZE}
+    `;
+    payments = (Array.isArray(payResult) ? payResult : (payResult as any).rows || []) as PaymentData[];
+  } catch (error) {
+    historyUnavailable = true;
+    console.error("Error al obtener historial de pagos:", error);
   }
 
   // Evaluar si la cuenta está suspendida o la cuota vencida
@@ -224,7 +238,7 @@ if (subscription?.access_mode === "entry_pack" && Number.isSafeInteger(Number(su
   const remainingDays = Math.max(0, Math.min(totalDays, Number(subscription?.remaining_days || 0)));
 
   return (
-    <div className="max-w-4xl mx-auto space-y-8 p-6">
+    <div className="min-w-0 max-w-4xl mx-auto space-y-8 p-3 sm:p-6">
       {/* Encabezado */}
       <div>
         <h1 className="text-2xl font-bold flex items-center gap-2">
@@ -410,54 +424,60 @@ if (subscription?.access_mode === "entry_pack" && Number.isSafeInteger(Number(su
       )}
 
       {/* Historial de Pagos */}
-      <div className="bg-card text-card-foreground border rounded-xl p-6 shadow-sm space-y-4">
-        <h3 className="text-lg font-bold flex items-center gap-2">
-          <History className="w-5 h-5 text-primary" />
-          Historial de Pagos
+      <section id="historial-pagos" className="min-w-0 scroll-mt-6 rounded-xl border bg-card p-3 text-card-foreground shadow-sm sm:p-6 space-y-4">
+        <h3 className="flex items-center gap-2 text-lg font-bold">
+          <History className="w-5 h-5 text-primary" /> Historial de Pagos
         </h3>
-
-        {payments.length === 0 ? (
-          <p className="text-sm text-muted-foreground text-center py-6">
-            No hay registros de pagos recientes.
-          </p>
+        {historyUnavailable ? (
+          <p className="text-sm text-muted-foreground">No se pudo cargar el historial. Volvé a intentarlo.</p>
+        ) : payments.length === 0 ? (
+          <p className="py-6 text-center text-sm text-muted-foreground">No hay registros de pagos.</p>
         ) : (
-          <div className="w-full overflow-x-auto">
-            <table className="w-full min-w-[540px] text-sm text-left">
-              <thead className="text-xs uppercase bg-muted/50 border-b">
-                <tr>
-                  <th className="px-4 py-3">Fecha</th>
-                  <th className="px-4 py-3">Método</th>
-                  <th className="px-4 py-3">Monto</th>
-                  <th className="px-4 py-3">Estado</th>
-                </tr>
-              </thead>
-              <tbody className="divide-y">
-                {payments.map((p) => {
-                  const statusBadge = formatStatus(p.status);
-                  return (
-                    <tr key={p.id} className="hover:bg-muted/20 transition-colors">
-                      <td className="px-4 py-3 font-medium">
-                        {formatDate(p.payment_date)}
-                      </td>
-                      <td className="px-4 py-3 text-muted-foreground">
-                        {formatPaymentMethod(p.payment_method)}
-                      </td>
-                      <td className="px-4 py-3 font-semibold">
-                        ${Number(p.amount || 0).toLocaleString("es-AR")}
-                      </td>
-                      <td className="px-4 py-3">
-                        <span className={`px-2.5 py-1 text-xs font-medium rounded-full border ${statusBadge.className}`}>
-                          {statusBadge.text}
-                        </span>
-                      </td>
-                    </tr>
-                  );
-                })}
-              </tbody>
-            </table>
-          </div>
+          <>
+            <p className="text-xs text-muted-foreground">Mostrando {(paymentPage - 1) * PAYMENT_PAGE_SIZE + 1}–{(paymentPage - 1) * PAYMENT_PAGE_SIZE + payments.length} de {totalPayments} pagos</p>
+            <div className="grid gap-3 lg:hidden">
+              {payments.map(p => {
+                const badge = formatStatus(p.status);
+                return <article key={p.id} className="min-w-0 space-y-3 rounded-xl border bg-background p-3">
+                  <div className="flex flex-wrap items-start justify-between gap-2">
+                    <div className="min-w-0 flex-1">
+                      <p className="break-words font-semibold">{p.plan_name || "Membresía"}</p>
+                      <p className="text-xs text-muted-foreground">{formatArgentinaDateTime(p.payment_date)}</p>
+                    </div>
+                    <strong className="break-all">{Number(p.amount).toLocaleString("es-AR", { style: "currency", currency: "ARS" })}</strong>
+                  </div>
+                  <div className="flex flex-wrap items-center justify-between gap-2 text-sm">
+                    <span className="text-muted-foreground">{formatPaymentMethod(p.payment_method)}</span>
+                    <span className={`rounded-full border px-2.5 py-1 text-xs font-medium ${badge.className}`}>{badge.text}</span>
+                  </div>
+                  {["completed", "completado", "paid", "pagado"].includes((p.status ?? "").trim().toLowerCase()) && <div className="flex justify-center border-t pt-2"><PrintReceiptButton payment={p} showLabel /></div>}
+                </article>;
+              })}
+            </div>
+            <div className="hidden w-full overflow-x-auto lg:block">
+              <table className="w-full text-left text-sm">
+                <thead className="border-b bg-muted/50 text-xs uppercase"><tr>{["Fecha", "Plan", "Método", "Monto", "Estado", "Recibo"].map(label => <th key={label} className="px-2 py-3">{label}</th>)}</tr></thead>
+                <tbody className="divide-y">{payments.map(p => {
+                  const badge = formatStatus(p.status);
+                  return <tr key={p.id}>
+                    <td className="px-2 py-3">{formatArgentinaDateTime(p.payment_date)}</td>
+                    <td className="px-2 py-3">{p.plan_name || "Membresía"}</td>
+                    <td className="px-2 py-3">{formatPaymentMethod(p.payment_method)}</td>
+                    <td className="px-2 py-3 font-semibold">{Number(p.amount).toLocaleString("es-AR", { style: "currency", currency: "ARS" })}</td>
+                    <td className="px-2 py-3"><span className={`rounded-full border px-2 py-1 text-xs ${badge.className}`}>{badge.text}</span></td>
+                    <td className="px-2 py-3"><PrintReceiptButton payment={p} /></td>
+                  </tr>;
+                })}</tbody>
+              </table>
+            </div>
+            {totalPages > 1 && <nav aria-label="Paginación de pagos" className="flex flex-wrap items-center justify-between gap-2 border-t pt-3 text-sm">
+              {paymentPage > 1 ? <Link className="rounded-lg border px-3 py-2 hover:bg-muted" href={`/miembro/membresia?page=${paymentPage - 1}#historial-pagos`}>Anterior</Link> : <span aria-disabled="true" className="rounded-lg border px-3 py-2 opacity-40">Anterior</span>}
+              <span className="text-muted-foreground">{paymentPage} de {totalPages}</span>
+              {paymentPage < totalPages ? <Link className="rounded-lg border px-3 py-2 hover:bg-muted" href={`/miembro/membresia?page=${paymentPage + 1}#historial-pagos`}>Siguiente</Link> : <span aria-disabled="true" className="rounded-lg border px-3 py-2 opacity-40">Siguiente</span>}
+            </nav>}
+          </>
         )}
-      </div>
+      </section>
     </div>
   );
 }
