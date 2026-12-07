@@ -1,5 +1,6 @@
 import {
   verifyMercadoPagoTestSeller,
+  verifyMercadoPagoProductionSeller,
 } from "./mercadopago-account-mode";
 import {
   resolveMercadoPagoTokenMode,
@@ -326,15 +327,23 @@ async function requestTokenRefresh(
       verifiedTestSeller
     );
 
-if (
-  resolvedLiveMode === null ||
-  resolvedLiveMode !== expectedLiveMode
-) {
-  throw new MercadoPagoTokenError(
-    "TOKEN_MODE_MISMATCH",
-    "Las credenciales de Mercado Pago pertenecen a otro ambiente."
-  );
-}
+  if (
+    resolvedLiveMode === null ||
+    resolvedLiveMode !== expectedLiveMode
+  ) {
+    throw new MercadoPagoTokenError(
+      "TOKEN_MODE_MISMATCH",
+      "Las credenciales de Mercado Pago pertenecen a otro ambiente."
+    );
+  }
+
+  if (process.env.MP_OAUTH_TEST_MODE === "false") {
+    await validateProductionSeller(
+      data.access_token,
+      data.user_id
+    );
+  }
+
   return data;
 }
 
@@ -362,6 +371,43 @@ async function validateTestSeller(
   }
 }
 
+async function validateProductionSeller(
+  accessToken: string,
+  sellerId: unknown
+): Promise<void> {
+  if (process.env.MP_OAUTH_TEST_MODE !== "false") {
+    return;
+  }
+
+  try {
+    await verifyMercadoPagoProductionSeller(
+      accessToken,
+      String(sellerId ?? "")
+    );
+  } catch {
+    throw new MercadoPagoTokenError(
+      "ACCOUNT_MISMATCH",
+      "No se pudo verificar el vendedor de produccion."
+    );
+  }
+}
+
+async function validateSellerForEnvironment(
+  accessToken: string,
+  sellerId: unknown
+): Promise<void> {
+  if (process.env.MP_OAUTH_TEST_MODE === "true") {
+    await validateTestSeller(accessToken, sellerId);
+  } else if (process.env.MP_OAUTH_TEST_MODE === "false") {
+    await validateProductionSeller(accessToken, sellerId);
+  } else {
+    throw new MercadoPagoTokenError(
+      "OAUTH_MODE_NOT_CONFIGURED",
+      "El ambiente OAuth no esta configurado."
+    );
+  }
+}
+
 export async function getMercadoPagoAccessToken(
   gymId: number
 ): Promise<string> {
@@ -382,13 +428,19 @@ export async function getMercadoPagoAccessToken(
   // Validar antes de descifrar cualquier credencial.
   validateTokenMode(config, expectedLiveMode);
 
-   if (isTokenValid(config)) {
+     if (isTokenValid(config)) {
     const accessToken = decryptMercadoPagoToken(
       config.access_token,
       gymId,
       "access_token"
     );
-       return accessToken;
+
+    await validateSellerForEnvironment(
+      accessToken,
+      config.mp_user_id
+    );
+
+    return accessToken;
   }
 
   const lockId = randomUUID();
@@ -420,20 +472,20 @@ export async function getMercadoPagoAccessToken(
     validateTokenMode(current, expectedLiveMode);
 
     // Otra operacion podria haber renovado el token.
-    if (isTokenValid(current)) {
-  const accessToken = decryptMercadoPagoToken(
-    current.access_token,
-    gymId,
-    "access_token"
-  );
+        if (isTokenValid(current)) {
+      const accessToken = decryptMercadoPagoToken(
+        current.access_token,
+        gymId,
+        "access_token"
+      );
 
-  await validateTestSeller(
-    accessToken,
-    current.mp_user_id
-  );
+      await validateSellerForEnvironment(
+        accessToken,
+        current.mp_user_id
+      );
 
-  return accessToken;
-}
+      return accessToken;
+    }
 
     if (!current.refresh_token || !current.mp_user_id) {
       throw new MercadoPagoTokenError(
@@ -463,10 +515,6 @@ export async function getMercadoPagoAccessToken(
         "La cuenta de Mercado Pago no coincide."
       );
     }
-await validateTestSeller(
-  renewed.access_token,
-  renewed.user_id
-);
 
     // Cifrar las nuevas credenciales.
     const encryptedAccess = encryptMercadoPagoToken(

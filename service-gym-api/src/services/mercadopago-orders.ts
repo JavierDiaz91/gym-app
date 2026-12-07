@@ -2,7 +2,9 @@ import { randomUUID } from "node:crypto";
 import { sql } from "../db/neon";
 import {
   getMercadoPagoAccessToken,
+  getExpectedLiveMode,
 } from "./mercadopago-tokens";
+
 
 interface CreateOrderInput {
   gymId: number;
@@ -29,7 +31,35 @@ export class MercadoPagoOrderError extends Error {
 function isValidOrderId(orderId: string): boolean {
   return /^ORD[A-Z0-9]{1,97}$/.test(orderId);
 }
+function validateOrderEnvironment(sellerId: string): void {
+  const testMode = process.env.MP_OAUTH_TEST_MODE;
 
+  if (
+    (testMode !== "true" && testMode !== "false") ||
+    getExpectedLiveMode() !== true
+  ) {
+    throw new MercadoPagoOrderError(
+      "MP_ORDERS_ENVIRONMENT_NOT_ALLOWED",
+      "El ambiente de Mercado Pago no es compatible con Orders."
+    );
+  }
+
+  if (testMode === "true") {
+    const allowedSeller =
+      process.env.MP_OAUTH_ALLOWED_TEST_SELLER_ID?.trim();
+
+    if (
+      !allowedSeller ||
+      !/^\d+$/.test(allowedSeller) ||
+      sellerId !== allowedSeller
+    ) {
+      throw new MercadoPagoOrderError(
+        "ORDER_ACCOUNT_MISMATCH",
+        "El vendedor de prueba no está autorizado."
+      );
+    }
+  }
+}
 // ======================================================
 // Validar URL de Checkout
 // ======================================================
@@ -244,6 +274,7 @@ export async function createMercadoPagoOrder(
 
   const sellerId = String(context.seller_id ?? "");
   const amount = String(context.amount);
+  validateOrderEnvironment(sellerId);
 
   if (
     !/^\d+$/.test(sellerId) ||
@@ -648,7 +679,7 @@ export async function processMercadoPagoOrder(
 
   // Verificar que la cuenta vinculada siga siendo
   // la misma que generó la orden.
-
+  validateOrderEnvironment(sellerId);
   const [config] = await sql`
     SELECT mp_user_id, live_mode
     FROM public.tenant_payment_configs
@@ -896,13 +927,28 @@ export async function processMercadoPagoOrder(
 }
 
 // Manual reconciliation uses the same authoritative settlement path as webhooks.
-export async function reconcileMercadoPagoOrder(gymId: number, mpOrderId: string) {
-  if (process.env.MP_OAUTH_TEST_MODE !== "true" ||
-      process.env.MP_ORDER_RECONCILIATION_ENABLED !== "true") {
-    throw new MercadoPagoOrderError("RECONCILIATION_DISABLED", "La conciliación no está habilitada.");
+export async function reconcileMercadoPagoOrder(
+  gymId: number,
+  mpOrderId: string
+) {
+  const testMode = process.env.MP_OAUTH_TEST_MODE;
+
+  if (
+    (testMode !== "true" && testMode !== "false") ||
+    process.env.MP_ORDER_RECONCILIATION_ENABLED !== "true"
+  ) {
+    throw new MercadoPagoOrderError(
+      "RECONCILIATION_DISABLED",
+      "La conciliación no está habilitada."
+    );
   }
+
   if (!Number.isSafeInteger(gymId) || gymId <= 0) {
-    throw new MercadoPagoOrderError("INVALID_GYM", "El gimnasio no es válido.");
+    throw new MercadoPagoOrderError(
+      "INVALID_GYM",
+      "El gimnasio no es válido."
+    );
   }
+
   return processMercadoPagoOrder(mpOrderId, gymId);
 }

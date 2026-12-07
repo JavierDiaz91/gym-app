@@ -106,15 +106,19 @@ export async function runMercadoPagoAutoReconciliation() {
     errors: 0,
   };
 
+  const testMode = process.env.MP_OAUTH_TEST_MODE;
+
   if (
     process.env.MP_AUTO_RECONCILIATION_ENABLED !== "true" ||
-    process.env.MP_OAUTH_TEST_MODE !== "true"
+    (testMode !== "true" && testMode !== "false")
   ) {
     return {
       ...summary,
       status: "disabled",
     };
   }
+
+  const isTestMode = testMode === "true";
 
   const batchSize = readInteger(
     "MP_AUTO_RECONCILIATION_BATCH_SIZE",
@@ -131,19 +135,20 @@ export async function runMercadoPagoAutoReconciliation() {
   );
 
   const applicationId = process.env.MP_CLIENT_ID?.trim();
-  const sellerId =
-    process.env.MP_OAUTH_ALLOWED_TEST_SELLER_ID?.trim();
 
-  if (
-    !applicationId ||
-    !/^\d+$/.test(applicationId) ||
-    !sellerId ||
-    !/^\d+$/.test(sellerId)
-  ) {
-    throw new Error(
-      "Invalid Mercado Pago test configuration."
-    );
-  }
+const sellerId = isTestMode
+  ? process.env.MP_OAUTH_ALLOWED_TEST_SELLER_ID?.trim()
+  : null;
+
+if (
+  !applicationId ||
+  !/^\d+$/.test(applicationId) ||
+  (isTestMode && (!sellerId || !/^\d+$/.test(sellerId)))
+) {
+  throw new Error(
+    "Invalid Mercado Pago reconciliation configuration."
+  );
+}
 
   const lockId = randomUUID();
 
@@ -162,11 +167,14 @@ export async function runMercadoPagoAutoReconciliation() {
         mp_order_id
       FROM public.mercadopago_orders
       WHERE status = 'created'
-        AND payment_id IS NULL
-        AND mp_order_id ~ '^ORDTST[A-Z0-9]{1,94}$'
-        AND mp_application_id = ${applicationId}
-        AND mp_seller_id = ${sellerId}
-        AND next_reconciliation_at <= NOW()
+  AND payment_id IS NULL
+  AND mp_order_id ~ '^ORD[A-Z0-9]{1,97}$'
+  AND mp_application_id = ${applicationId}
+  AND (
+    ${isTestMode} = false
+    OR mp_seller_id = ${sellerId}
+  )
+  AND next_reconciliation_at <= NOW()
       ORDER BY
         next_reconciliation_at ASC,
         created_at ASC,
@@ -187,13 +195,13 @@ export async function runMercadoPagoAutoReconciliation() {
       const mpOrderId = String(order.mp_order_id);
 
       if (
-        !Number.isSafeInteger(gymId) ||
-        gymId <= 0 ||
-        !/^ORDTST[A-Z0-9]{1,94}$/.test(mpOrderId)
-      ) {
-        summary.skipped++;
-        continue;
-      }
+  !Number.isSafeInteger(gymId) ||
+  gymId <= 0 ||
+  !/^ORD[A-Z0-9]{1,97}$/.test(mpOrderId)
+) {
+  summary.skipped++;
+  continue;
+}
 
       const [claimed] = await sql`
         UPDATE public.mercadopago_orders AS o

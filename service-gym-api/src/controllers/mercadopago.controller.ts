@@ -33,6 +33,7 @@ import {
 
 import {
   verifyMercadoPagoTestSeller,
+  verifyMercadoPagoProductionSeller,
 } from "../services/mercadopago-account-mode";
 
 import { randomUUID } from "node:crypto";
@@ -51,10 +52,10 @@ function getMercadoPagoCheckoutApi(): "preferences" | "orders" {
   }
 
   if (mode === "orders") {
-    if (process.env.MP_OAUTH_TEST_MODE !== "true") {
+    if (getExpectedLiveMode() !== true) {
       throw new MercadoPagoOrderError(
         "MP_ORDERS_ENVIRONMENT_NOT_ALLOWED",
-        "Orders solo está habilitado en el ambiente de pruebas."
+        "Orders requiere credenciales OAuth compatibles."
       );
     }
 
@@ -535,14 +536,33 @@ if (oauthTestMode === "false" && useOAuthTestToken) {
       );
 
     if (
-      resolvedLiveMode === null ||
-      resolvedLiveMode !== !useOAuthTestToken
-    ) {
-      return fail(
-        502,
-        "oauth_token_mode_mismatch"
-      );
-    }
+  resolvedLiveMode === null ||
+  resolvedLiveMode !== !useOAuthTestToken
+) {
+  return fail(
+    502,
+    "oauth_token_mode_mismatch"
+  );
+}
+
+// Verificar la identidad del vendedor en PROD.
+if (oauthTestMode === "false") {
+  try {
+    await verifyMercadoPagoProductionSeller(
+      data.access_token,
+      String(data.user_id)
+    );
+  } catch {
+    console.warn(
+      "[MP OAUTH CALLBACK] Production seller verification failed."
+    );
+
+    return fail(
+      403,
+      "oauth_production_seller_not_authorized"
+    );
+  }
+}
     const encryptedAccessToken =
       encryptMercadoPagoToken(
         data.access_token,
@@ -1444,15 +1464,21 @@ if (
     });
   }
 
-  // Orders permanece restringido al ambiente DEV.
+  // Require an explicitly configured OAuth environment and matching order mode.
+  // Require an explicitly configured OAuth environment
+// and compatible OAuth credentials for Orders.
+const oauthTestMode = process.env.MP_OAUTH_TEST_MODE;
 
-  if (process.env.MP_OAUTH_TEST_MODE !== "true") {
-    console.warn("[MP ORDER WEBHOOK]", {
-      reason: "ENVIRONMENT_NOT_ALLOWED",
-    });
+if (
+  (oauthTestMode !== "true" && oauthTestMode !== "false") ||
+  getExpectedLiveMode() !== true
+) {
+  console.warn("[MP ORDER WEBHOOK]", {
+    reason: "ENVIRONMENT_NOT_ALLOWED",
+  });
 
-    return res.status(503).send("ERROR");
-  }
+  return res.status(503).send("ERROR");
+}
 
   try {
     console.info("[MP ORDER WEBHOOK RECEIVED]", {

@@ -162,7 +162,19 @@ test.beforeEach(() => {
     if (url === "https://api.mercadopago.com/users/me") {
       sellerCalls++;
       assert.equal(options.method, "GET");
-      assert.equal(options.headers.Authorization, `Bearer ${providerResponse.access_token}`);
+      const expectedToken =
+  providerCalls === 0
+    ? decryptMercadoPagoToken(
+        config.access_token,
+        GYM_ID,
+        "access_token"
+      )
+    : providerResponse.access_token;
+
+assert.equal(
+  options.headers.Authorization,
+  `Bearer ${expectedToken}`
+);
       assert.equal(options.redirect, "error");
       return new Response(JSON.stringify(sellerResponse), {
         status: sellerStatus,
@@ -243,7 +255,7 @@ test("refreshes expired credentials", async () => {
   const token = await getMercadoPagoAccessToken(GYM_ID);
 
   assert.equal(token, "TEST-ACCESS-RENOVADO");
-  assert.equal(sellerCalls, 2);
+  assert.equal(sellerCalls, 1);
   assert.equal(providerCalls, 1);
   assert.equal(locked, false);
 });
@@ -290,7 +302,7 @@ test("refreshes credentials close to expiration", async () => {
   const token = await getMercadoPagoAccessToken(GYM_ID);
 
   assert.equal(token, "TEST-ACCESS-RENOVADO");
-  assert.equal(sellerCalls, 2);
+  assert.equal(sellerCalls, 1);
   assert.equal(providerCalls, 1);
 });
 
@@ -464,11 +476,12 @@ test("accepts production tokens in production mode", async () => {
   config.live_mode = true;
   providerResponse.access_token = "APP_USR-ACCESS-RENOVADO";
   providerResponse.live_mode = true;
+  sellerResponse.tags = [];
 
   const token = await getMercadoPagoAccessToken(GYM_ID);
 
   assert.equal(token, "APP_USR-ACCESS-RENOVADO");
-  assert.equal(sellerCalls, 0);
+  assert.equal(sellerCalls, 1);
   assert.equal(providerCalls, 1);
   assert.equal(locked, false);
 });
@@ -540,10 +553,18 @@ test("rejects invalid OAuth mode configuration", async () => {
 test("accepts stored production tokens in production mode", async () => {
   process.env.MP_OAUTH_TEST_MODE = "false";
   config.live_mode = true;
+  sellerResponse.tags = [];
+
+  config.access_token = encryptMercadoPagoToken(
+    "APP_USR-ACCESS-ORIGINAL",
+    GYM_ID,
+    "access_token"
+  );
 
   const token = await getMercadoPagoAccessToken(GYM_ID);
 
-  assert.equal(token, "ACCESS-ORIGINAL");
+  assert.equal(token, "APP_USR-ACCESS-ORIGINAL");
+  assert.equal(sellerCalls, 1);
   assert.equal(providerCalls, 0);
   assert.equal(locked, false);
 });
@@ -679,5 +700,60 @@ for (const [name, change] of [
     assert.equal(config.refresh_token, originalRefresh);
     assert.equal(locked, false);
     assert.equal(queries.some(q => /SET\s+access_token\s*=/.test(q.text)), false);
+  });
+}
+
+for (const [name, change] of [
+  ["rejects production seller identity mismatch", () => {
+    sellerResponse.id = "999999999";
+  }],
+  ["rejects production seller outside Argentina", () => {
+    sellerResponse.site_id = "MLB";
+  }],
+  ["rejects test seller in production", () => {
+    sellerResponse.tags = ["test_user"];
+  }],
+  ["rejects missing production seller tags", () => {
+    delete sellerResponse.tags;
+  }],
+  ["rejects invalid production seller tags", () => {
+    sellerResponse.tags = [123];
+  }],
+  ["rejects failed production seller verification", () => {
+    sellerStatus = 503;
+  }],
+]) {
+  test(name, async () => {
+    expireToken();
+
+    process.env.MP_OAUTH_TEST_MODE = "false";
+    config.live_mode = true;
+
+    providerResponse.access_token =
+      "APP_USR-ACCESS-RENOVADO";
+
+    providerResponse.live_mode = true;
+    sellerResponse.tags = [];
+
+    const originalAccess = config.access_token;
+    const originalRefresh = config.refresh_token;
+
+    change();
+
+    await assert.rejects(
+      () => getMercadoPagoAccessToken(GYM_ID),
+      { code: "ACCOUNT_MISMATCH" }
+    );
+
+    assert.equal(providerCalls, 1);
+    assert.equal(sellerCalls, 1);
+    assert.equal(config.access_token, originalAccess);
+    assert.equal(config.refresh_token, originalRefresh);
+    assert.equal(locked, false);
+
+    assert.equal(
+      queries.some(q => /SET\s+access_token\s*=/.test(q.text)),
+      false
+    );
   });
 }

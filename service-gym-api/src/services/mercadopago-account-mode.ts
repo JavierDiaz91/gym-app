@@ -69,3 +69,63 @@ export async function verifyMercadoPagoTestSeller(
     throw new Error("MP_SELLER_IS_NOT_TEST_USER");
   }
 }
+export async function verifyMercadoPagoProductionSeller(
+  accessToken: string,
+  expectedSellerId: string
+): Promise<void> {
+  if (process.env.MP_OAUTH_TEST_MODE !== "false") {
+    throw new Error("MP_PRODUCTION_ENVIRONMENT_REQUIRED");
+  }
+
+  if (!/^\d+$/.test(expectedSellerId)) {
+    throw new Error("MP_INVALID_SELLER_ID");
+  }
+
+  if (
+    typeof accessToken !== "string" ||
+    !accessToken.startsWith("APP_USR-") ||
+    accessToken.length <= "APP_USR-".length
+  ) {
+    throw new Error("MP_INVALID_ACCESS_TOKEN");
+  }
+
+  const response = await fetch(
+    "https://api.mercadopago.com/users/me",
+    {
+      method: "GET",
+      headers: {
+        Authorization: `Bearer ${accessToken}`,
+        Accept: "application/json",
+      },
+      redirect: "error",
+      signal: AbortSignal.timeout(15000),
+    }
+  );
+
+  if (!response.ok) {
+    throw new Error("MP_SELLER_VERIFICATION_FAILED");
+  }
+
+  const account = await response.json();
+
+  if (String(account?.id) !== expectedSellerId) {
+    throw new Error("MP_SELLER_IDENTITY_MISMATCH");
+  }
+
+  if (account?.site_id !== "MLA") {
+    throw new Error("MP_SELLER_SITE_MISMATCH");
+  }
+
+  if (
+    !Array.isArray(account?.tags) ||
+    !account.tags.every(
+      (tag: unknown) => typeof tag === "string"
+    )
+  ) {
+    throw new Error("MP_INVALID_SELLER_RESPONSE");
+  }
+
+  if (account.tags.includes("test_user")) {
+    throw new Error("MP_TEST_SELLER_NOT_ALLOWED");
+  }
+}
