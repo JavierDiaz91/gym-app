@@ -128,15 +128,15 @@ const subResult = await sql`
     s.id AS subscription_id, s.plan_id, s.start_date, s.end_date, s.status AS subscription_status,
     s.payment_status, p.name AS plan_name, p.price, p.description, p.access_mode, p.max_entries, p.duration_days,
     (s.end_date::date - s.start_date::date) AS total_days,
-    GREATEST(0, s.end_date::date - CURRENT_DATE) AS remaining_days
+    GREATEST(0, s.end_date::date - public.kivra_today()) AS remaining_days
   FROM members m
   JOIN subscriptions s ON s.member_id = m.id
   JOIN membership_plans p ON p.id = s.plan_id AND p.gym_id = m.gym_id
   WHERE m.user_id = ${userId}
     AND m.gym_id = ${session.gymId}
     AND s.status IN ('active', 'scheduled')
-    AND s.start_date <= CURRENT_DATE
-    AND s.end_date > CURRENT_DATE
+    AND s.start_date <= public.kivra_today()
+    AND s.end_date > public.kivra_today()
   ORDER BY CASE WHEN s.payment_status = 'paid' THEN 0 ELSE 1 END, s.start_date DESC, s.id DESC
   LIMIT 1
 `;
@@ -151,7 +151,7 @@ const [memberInfo] = await sql`
     FROM subscriptions s
     JOIN membership_plans p ON p.id = s.plan_id AND p.gym_id = m.gym_id
     WHERE s.member_id = m.id AND s.payment_status = 'paid'
-      AND s.status IN ('active', 'scheduled', 'expired') AND s.end_date <= CURRENT_DATE
+      AND s.status IN ('active', 'scheduled', 'expired') AND s.end_date <= public.kivra_today()
     ORDER BY s.end_date DESC, s.id DESC LIMIT 1
   ) previous ON TRUE
   WHERE m.user_id = ${userId} AND m.gym_id = ${session.gymId}
@@ -180,7 +180,7 @@ if (subscription?.access_mode === "entry_pack" && Number.isSafeInteger(Number(su
       JOIN subscriptions s ON s.member_id = m.id
       JOIN membership_plans p ON p.id = s.plan_id AND p.gym_id = m.gym_id
       WHERE m.user_id = ${userId} AND m.gym_id = ${session.gymId}
-        AND s.status = 'scheduled' AND s.start_date > CURRENT_DATE AND s.end_date > CURRENT_DATE
+        AND s.status = 'scheduled' AND s.start_date > public.kivra_today() AND s.end_date > public.kivra_today()
       ORDER BY s.start_date ASC LIMIT 1
     `;
     upcoming = (futureRows[0] as SubscriptionData) || null;
@@ -190,7 +190,11 @@ if (subscription?.access_mode === "entry_pack" && Number.isSafeInteger(Number(su
       SELECT 
         p.id,
         p.amount,
-        p.payment_date,
+        to_char(
+  p.payment_date AT TIME ZONE 'UTC'
+    AT TIME ZONE 'America/Argentina/Buenos_Aires',
+  'YYYY-MM-DD'
+) AS payment_date,
         p.payment_method,
         p.status
       FROM payments p

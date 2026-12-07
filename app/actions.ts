@@ -23,8 +23,6 @@ import { TrainerMember } from "./types/trainer";
 import { MemberRoutine } from "@/app/types/routine";
 import { createSessionToken, sessionCookieOptions, verifySessionToken } from "@/lib/session";
 
-
-
 // INTERFACES LOCALES
 interface RoutineExercise {
   id: number;
@@ -495,8 +493,8 @@ export async function getMembers(query: string = ""): Promise<Member[]> {
         SELECT sub.plan_id, sub.status, sub.payment_status, sub.start_date, sub.end_date
         FROM subscriptions sub
         WHERE sub.member_id = m.id
-          AND sub.start_date <= CURRENT_DATE
-          AND sub.end_date > CURRENT_DATE
+          AND sub.start_date <= public.kivra_today()
+AND sub.end_date > public.kivra_today()
           AND sub.status IN ('active', 'scheduled')
         ORDER BY CASE WHEN sub.payment_status = 'paid' THEN 0 ELSE 1 END,
                  sub.start_date DESC, sub.id DESC
@@ -539,8 +537,8 @@ export async function getMemberById(id: number): Promise<Member | null> {
         SELECT sub.plan_id, sub.status, sub.payment_status, sub.start_date, sub.end_date
         FROM subscriptions sub
         WHERE sub.member_id = m.id
-          AND sub.start_date <= CURRENT_DATE
-          AND sub.end_date > CURRENT_DATE
+          AND sub.start_date <= public.kivra_today()
+          AND sub.end_date > public.kivra_today()
           AND sub.status IN ('active', 'scheduled')
         ORDER BY CASE WHEN sub.payment_status = 'paid' THEN 0 ELSE 1 END,
                  sub.start_date DESC, sub.id DESC
@@ -1504,9 +1502,14 @@ export async function logWorkout(routineId: number, details: any) {
     }
 
     await sql`
-      INSERT INTO workout_logs (member_id, routine_id, completed_at, details)
-      VALUES (${memberId}, ${Number(routineId)}, NOW(), ${JSON.stringify(details)})
-    `;
+  INSERT INTO workout_logs (member_id, routine_id, completed_at, details)
+  VALUES (
+    ${memberId},
+    ${Number(routineId)},
+    NOW() AT TIME ZONE 'UTC',
+    ${JSON.stringify(details)}
+  )
+`;
 
     revalidatePath("/miembro");
     revalidatePath("/miembro/rutina");
@@ -1572,13 +1575,16 @@ export async function getMemberRoutinesWithStatus(_userId: number) {
     if (!routines.length) return [];
 
     const todayLog = await sql`
-      SELECT id
-      FROM workout_logs
-      WHERE member_id = ${member.id}
-        AND routine_id = ${member.routine_id}
-        AND completed_at >= CURRENT_DATE
-      LIMIT 1
-    `;
+  SELECT id
+  FROM workout_logs
+  WHERE member_id = ${member.id}
+    AND routine_id = ${member.routine_id}
+    AND (
+      completed_at AT TIME ZONE 'UTC'
+        AT TIME ZONE 'America/Argentina/Buenos_Aires'
+    )::date = public.kivra_today()
+  LIMIT 1
+`;
 
     const completedToday = todayLog.length > 0;
 
@@ -1865,7 +1871,10 @@ export async function resetTodayWorkout(memberId: number, routineId: number) {
       DELETE FROM workout_logs
       WHERE member_id = ${member.id}
         AND routine_id = ${Number(routineId)}
-        AND DATE(completed_at) = CURRENT_DATE
+        AND (
+  completed_at AT TIME ZONE 'UTC'
+    AT TIME ZONE 'America/Argentina/Buenos_Aires'
+)::date = public.kivra_today()
     `;
 
     revalidatePath("/miembro");

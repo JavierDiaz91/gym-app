@@ -26,7 +26,7 @@ export async function requestMembershipPlan(planId: number): Promise<{ success: 
       JOIN membership_plans p ON p.id = s.plan_id AND p.gym_id = ${session.gymId}
       WHERE s.member_id = ${member.id}
         AND s.status IN ('active','scheduled')
-        AND s.end_date > CURRENT_DATE
+        AND s.end_date > public.kivra_today()
       LIMIT 1
     `;
     if (active) return { success: false, message: "Ya tenés una membresía vigente o programada. Consultá con tu gimnasio para cambiarla." };
