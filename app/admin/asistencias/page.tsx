@@ -27,8 +27,8 @@ type CheckInResult = {
   member: {
     id: number;
     name: string;
-    plan: string;
-    expiration: string;
+    plan: string | null;
+    expiration: string | null;
   };
 } | null;
 
@@ -77,7 +77,9 @@ export default function AsistenciasPage() {
           );
         }
       } catch {
-        setErrorMsg("No se pudo procesar el ingreso. Intentá nuevamente.");
+        setErrorMsg(
+          "No se pudo procesar el ingreso. Intentá nuevamente."
+        );
       } finally {
         processingRef.current = false;
       }
@@ -96,7 +98,9 @@ export default function AsistenciasPage() {
 
     if (!parseMemberQr(value)) {
       setResult(null);
-      setErrorMsg("El código escaneado no es una credencial válida de Kivra.");
+      setErrorMsg(
+        "El código escaneado no es una credencial válida de Kivra."
+      );
       return;
     }
 
@@ -159,9 +163,11 @@ export default function AsistenciasPage() {
 
           <div className="flex items-center gap-3">
             <div className="h-px flex-1 bg-border" />
+
             <span className="text-xs text-muted-foreground">
               O escaneá la credencial
             </span>
+
             <div className="h-px flex-1 bg-border" />
           </div>
 
@@ -231,16 +237,24 @@ export default function AsistenciasPage() {
                 {result.member.name}
               </p>
 
-              <div className="text-sm text-muted-foreground pt-2 flex flex-wrap gap-2 justify-between max-w-sm">
-                <span>
-                  <strong>Plan:</strong> {result.member.plan}
-                </span>
+              {(result.member.plan ||
+                result.member.expiration) && (
+                <div className="text-sm text-muted-foreground pt-2 flex flex-wrap gap-2 justify-between max-w-sm">
+                  {result.member.plan && (
+                    <span>
+                      <strong>Plan:</strong>{" "}
+                      {result.member.plan}
+                    </span>
+                  )}
 
-                <span>
-                  <strong>Vencimiento:</strong>{" "}
-                  {result.member.expiration}
-                </span>
-              </div>
+                  {result.member.expiration && (
+                    <span>
+                      <strong>Vencimiento:</strong>{" "}
+                      {result.member.expiration}
+                    </span>
+                  )}
+                </div>
+              )}
             </div>
           </CardContent>
         </Card>

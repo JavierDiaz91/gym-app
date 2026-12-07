@@ -984,7 +984,7 @@ export async function recordAttendance(memberId: number) {
     `;
     if (!member) return { error: "Miembro no encontrado" };
 
-    const result = await processCheckInAction(String(memberId));
+    const result = await processCheckInAction(`MEMBER_ID:${memberId}`);
     if (!result || result.success !== true) {
       return { error: result?.message || "Acceso no permitido" };
     }
@@ -2987,8 +2987,8 @@ const searchTerm = `%${cleanInput.toLowerCase()}%`;
     // La API valida membresía, pago, vencimiento,
     // estado del socio, cupos y escaneos duplicados.
     const response = await processCheckInAction(
-      String(member.id)
-    );
+  `MEMBER_ID:${member.id}`
+);
 
     if (!response || typeof response.success !== "boolean") {
       return {
@@ -3014,12 +3014,12 @@ const searchTerm = `%${cleanInput.toLowerCase()}%`;
         name:
           response.member?.name ??
           `${member.first_name} ${member.last_name}`,
-        plan: response.member?.plan ?? "Sin plan vigente",
-        expiration: response.member?.endDate
-          ? new Date(
-              `${String(response.member.endDate).slice(0, 10)}T12:00:00`
-            ).toLocaleDateString("es-AR")
-          : "-",
+        plan: response.member?.plan ?? null,
+expiration: response.member?.endDate
+  ? new Date(
+      `${String(response.member.endDate).slice(0, 10)}T12:00:00`
+    ).toLocaleDateString("es-AR")
+  : null,
       },
     };
 
