@@ -1,0 +1,107 @@
+
+name: Membership status sync DEV
+
+on:
+  workflow_dispatch:
+  schedule:
+    - cron: '7,37 * * * *'
+
+permissions:
+  contents: read
+
+concurrency:
+  group: kivra-membership-status-sync-dev
+  cancel-in-progress: false
+
+jobs:
+  sync:
+    if: github.ref == 'refs/heads/main'
+
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+
+    env:
+      DATABASE_URL: ${{ secrets.KIVRA_DEV_DATABASE_URL }}
+
+    steps:
+      - name: Validate authorized DEV database
+        shell: bash
+        run: |
+          python3 <<'PY'
+          import os
+          from urllib.parse import urlparse
+
+          database_url = os.environ.get("DATABASE_URL", "").strip()
+
+          if not database_url:
+              raise SystemExit("Missing KIVRA_DEV_DATABASE_URL")
+
+          database = urlparse(database_url)
+
+          expected_host = (
+              "ep-cold-night-ahc1wyc1-pooler."
+              "c-3.us-east-1.aws.neon.tech"
+          )
+
+          if database.scheme not in ("postgres", "postgresql"):
+              raise SystemExit("Invalid database URL scheme")
+
+          if database.hostname != expected_host:
+              raise SystemExit("Database is not the authorized DEV database")
+
+          print("DEV database configuration validated")
+          PY
+
+      - name: Verify functions and inspect pending transitions
+        shell: bash
+        run: |
+          psql "$DATABASE_URL" -X -v ON_ERROR_STOP=1 -q -t -A <<'SQL'
+          DO $$
+          BEGIN
+            IF to_regprocedure('public.kivra_today()') IS NULL THEN
+              RAISE EXCEPTION 'Missing public.kivra_today()';
+            END IF;
+
+            IF to_regprocedure('public.sync_gym_membership_statuses()') IS NULL THEN
+              RAISE EXCEPTION 'Missing membership synchronization function';
+            END IF;
+          END
+          $$;
+
+          SELECT 'business_date=' || public.kivra_today();
+
+          SELECT 'ready_to_activate=' || COUNT(*)
+          FROM public.subscriptions
+          WHERE status = 'scheduled'
+            AND start_date <= public.kivra_today()
+            AND end_date > public.kivra_today();
+
+          SELECT 'ready_to_expire=' || COUNT(*)
+          FROM public.subscriptions
+          WHERE status IN ('active', 'scheduled')
+            AND end_date <= public.kivra_today();
+          SQL
+
+      - name: Synchronize DEV membership lifecycle
+        shell: bash
+        run: |
+          psql "$DATABASE_URL" -X -v ON_ERROR_STOP=1 -q -t -A <<'SQL'
+          SELECT 'activated=' || activated || ', expired=' || expired
+          FROM public.sync_gym_membership_statuses();
+          SQL
+
+      - name: Verify remaining pending transitions
+        shell: bash
+        run: |
+          psql "$DATABASE_URL" -X -v ON_ERROR_STOP=1 -q -t -A <<'SQL'
+          SELECT 'remaining_to_activate=' || COUNT(*)
+          FROM public.subscriptions
+          WHERE status = 'scheduled'
+            AND start_date <= public.kivra_today()
+            AND end_date > public.kivra_today();
+
+          SELECT 'remaining_to_expire=' || COUNT(*)
+          FROM public.subscriptions
+          WHERE status IN ('active', 'scheduled')
+            AND end_date <= public.kivra_today();
+          SQL
