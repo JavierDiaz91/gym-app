@@ -111,9 +111,19 @@ require.cache[accountModePath] = {
   loaded: true,
   exports: {
     verifyMercadoPagoTestSeller: async (token, sellerId) => {
-      sellerVerificationCalls.push({ token, sellerId });
-      if (sellerVerificationError) throw sellerVerificationError;
-    },
+  sellerVerificationCalls.push({ token, sellerId });
+  if (sellerVerificationError) throw sellerVerificationError;
+},
+
+verifyMercadoPagoProductionSeller: async (token, sellerId) => {
+  sellerVerificationCalls.push({
+    token,
+    sellerId,
+    mode: "production",
+  });
+
+  if (sellerVerificationError) throw sellerVerificationError;
+},
   },
 };
 
@@ -983,4 +993,58 @@ test("callback storage permits unknown legacy mode only for the same seller", as
   assert.match(query, /disconnected_at\s*=\s*NULL/);
   assert.match(query, /SET mp_oauth_generation = g\.mp_oauth_generation \+ 1/);
   assert.match(query, /'mercadopago_connected'/);
+});
+
+test("callback verifies production seller before storage", async () => {
+  process.env.MP_OAUTH_TEST_MODE = "false";
+
+  databaseResult = [{ tenant_id: String(GYM_ID) }];
+
+  mockProviderResponse(
+    createProviderResponse({
+      access_token: "APP_USR-FAKE-ACCESS-TOKEN",
+      live_mode: true,
+    })
+  );
+
+  const res = createResponse();
+
+  await mercadoPagoCallback(createCallbackRequest(), res);
+
+  assert.equal(res.statusCode, 200);
+  assert.equal(databaseCalls, 1);
+
+  assert.deepEqual(sellerVerificationCalls, [
+    {
+      token: "APP_USR-FAKE-ACCESS-TOKEN",
+      sellerId: "123456789",
+      mode: "production",
+    },
+  ]);
+});
+
+test("callback rejects unauthorized production seller", async () => {
+  process.env.MP_OAUTH_TEST_MODE = "false";
+
+  sellerVerificationError = new Error("Unauthorized seller");
+
+  mockProviderResponse(
+    createProviderResponse({
+      access_token: "APP_USR-FAKE-ACCESS-TOKEN",
+      live_mode: true,
+    })
+  );
+
+  const res = createResponse();
+
+  await mercadoPagoCallback(createCallbackRequest(), res);
+
+  assert.equal(res.statusCode, 403);
+  assert.equal(
+    res.body.code,
+    "oauth_production_seller_not_authorized"
+  );
+
+  assert.equal(sellerVerificationCalls.length, 1);
+  assert.equal(databaseCalls, 0);
 });
