@@ -1,7 +1,8 @@
 "use client";
 
+import { useRef, useState } from "react";
 import { Button } from "@/components/ui/button";
-import { Printer } from "lucide-react";
+import { Printer, X } from "lucide-react";
 import { formatArgentinaDateTime } from "@/lib/datetime";
 
 export interface ReceiptPayment {
@@ -22,12 +23,6 @@ export function isConfirmedPayment(status: string | null | undefined) {
   return ["completed", "completado", "paid", "pagado"].includes((status ?? "").trim().toLowerCase());
 }
 
-function escapeHtml(value: unknown): string {
-  return String(value ?? "").replace(/[&<>"']/g, char => ({
-    "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;",
-  } as Record<string, string>)[char]);
-}
-
 function safeLogo(value?: string | null): string | null {
   if (!value) return null;
   try {
@@ -46,36 +41,78 @@ function methodLabel(method: string): string {
 }
 
 export function PrintReceiptButton({ payment, showLabel = false }: { payment: ReceiptPayment; showLabel?: boolean }) {
-  if (!isConfirmedPayment(payment.status)) return null;
+  const dialogRef = useRef<HTMLDialogElement>(null);
+  const [logo, setLogo] = useState<string | null>(null);
+  const [open, setOpen] = useState(false);
+  const amount = Number(payment.amount);
+  if (!isConfirmedPayment(payment.status) || !Number.isFinite(amount) || amount < 0) return null;
 
-  const handlePrint = () => {
-    const amount = Number(payment.amount);
-    if (!Number.isFinite(amount) || amount < 0) return;
-    const printWindow = window.open("", "_blank");
-    if (!printWindow) {
-      window.alert("Permití las ventanas emergentes para visualizar el recibo.");
-      return;
-    }
-    printWindow.opener = null;
-    const logo = safeLogo(payment.logo_url);
-    const gym = payment.gym_name?.trim() || "";
-    const dni = String(payment.dni ?? "").trim();
-    const hasDni = dni && !["sin dni", "null", "undefined", "-"].includes(dni.toLowerCase());
-    const row = (label: string, value: unknown) => `<div class="row"><dt>${escapeHtml(label)}</dt><dd>${escapeHtml(value)}</dd></div>`;
-    printWindow.document.write(`<!doctype html>
-<html lang="es-AR"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><meta name="referrer" content="no-referrer">
-<title>Recibo de pago ${escapeHtml(payment.id)}</title>
-<style>
-*{box-sizing:border-box} body{margin:0;padding:16px;background:#f1f5f9;color:#172033;font:15px/1.5 system-ui,sans-serif} main{max-width:480px;margin:16px auto;background:white;border:1px solid #dbe2ea;border-radius:16px;padding:24px;overflow-wrap:anywhere} header{text-align:center;border-bottom:1px solid #dbe2ea;padding-bottom:20px} img{display:block;max-width:120px;max-height:80px;object-fit:contain;margin:0 auto 12px} h1{font-size:22px;margin:8px 0} p{margin:6px 0} .muted,dt{color:#475569} .confirmed{color:#047857;font-weight:600} dl{margin:20px 0} .row{display:grid;grid-template-columns:minmax(72px,1fr) minmax(0,2fr);gap:12px;margin:12px 0} dd{margin:0;text-align:right;font-weight:600} .total{border-top:1px solid #dbe2ea;padding-top:16px;font-size:20px;font-weight:700;color:#0e7490} footer{text-align:center;border-top:1px solid #dbe2ea;padding-top:16px} button{width:100%;margin-top:16px;border:0;border-radius:8px;padding:13px;background:#0e7490;color:white;font:inherit;font-weight:600;cursor:pointer} @media(max-width:360px){main{padding:16px}body{padding:8px}} @media print{body{padding:0;background:white}main{margin:0 auto;border:0;box-shadow:none;break-inside:avoid}button{display:none}}
-</style></head><body><main><header>
-${logo ? `<img src="${escapeHtml(logo)}" alt="Logo del gimnasio" referrerpolicy="no-referrer">` : ""}
-<strong>Kivra</strong>${gym ? `<p>${escapeHtml(gym)}</p>` : ""}
-<h1>Comprobante de pago</h1><p class="muted">Recibo N.º ${escapeHtml(String(payment.id).padStart(6, "0"))}</p><p class="confirmed">Pago confirmado</p></header>
-<dl>${row("Fecha", formatArgentinaDateTime(payment.payment_date, true))}${row("Socio", [payment.first_name, payment.last_name].filter(Boolean).join(" "))}${hasDni ? row("DNI", dni) : ""}${row("Concepto", payment.plan_name || "Membresía")}${row("Método", methodLabel(payment.payment_method))}<div class="row total"><dt>Total abonado</dt><dd>${escapeHtml(amount.toLocaleString("es-AR", { style: "currency", currency: "ARS", minimumFractionDigits: 2, maximumFractionDigits: 2 }))}</dd></div></dl>
-<footer><p>¡Gracias por tu pago!</p><p class="muted">Comprobante interno no fiscal</p><button type="button" id="print-receipt">Imprimir / Guardar PDF</button></footer></main></body></html>`);
-    printWindow.document.close();
-    printWindow.document.getElementById("print-receipt")?.addEventListener("click", () => printWindow.print());
+  const gym = payment.gym_name?.trim() || "";
+  const dni = String(payment.dni ?? "").trim();
+  const hasDni = dni && !["sin dni", "null", "undefined", "-"].includes(dni.toLowerCase());
+  const total = amount.toLocaleString("es-AR", { style: "currency", currency: "ARS", minimumFractionDigits: 2, maximumFractionDigits: 2 });
+  const rows = [
+    ["Fecha", formatArgentinaDateTime(payment.payment_date, true)],
+    ["Socio", [payment.first_name, payment.last_name].filter(Boolean).join(" ")],
+    ...(hasDni ? [["DNI", dni]] : []),
+    ["Concepto", payment.plan_name || "Membresía"],
+    ["Método", methodLabel(payment.payment_method)],
+  ];
+
+  const handleOpen = () => {
+    setLogo(safeLogo(payment.logo_url));
+    dialogRef.current?.showModal();
+    setOpen(true);
   };
 
-  return <Button type="button" variant="ghost" size={showLabel ? "sm" : "icon"} onClick={handlePrint} aria-label="Ver recibo" title="Ver recibo"><Printer className="w-4 h-4" />{showLabel && <span>Ver recibo</span>}</Button>;
+  return <>
+    <Button type="button" variant="ghost" size={showLabel ? "sm" : "icon"} onClick={handleOpen} aria-label="Ver recibo" title="Ver recibo">
+      <Printer className="w-4 h-4" />{showLabel && <span>Ver recibo</span>}
+    </Button>
+    <dialog ref={dialogRef} aria-label="Comprobante de pago" onClose={() => setOpen(false)} className="kivra-receipt-dialog fixed inset-0 m-auto max-h-[90dvh] w-[calc(100%-24px)] max-w-md overflow-y-auto rounded-2xl border border-border bg-card p-4 text-card-foreground shadow-xl backdrop:bg-black/70">
+      {open && <>
+        <style>{`
+          @media print {
+            body:has(dialog.kivra-receipt-dialog[open]) * { visibility: hidden !important; }
+            body:has(dialog.kivra-receipt-dialog[open]) dialog.kivra-receipt-dialog[open],
+            body:has(dialog.kivra-receipt-dialog[open]) dialog.kivra-receipt-dialog[open] .kivra-receipt-paper,
+            body:has(dialog.kivra-receipt-dialog[open]) dialog.kivra-receipt-dialog[open] .kivra-receipt-paper * { visibility: visible !important; }
+            dialog.kivra-receipt-dialog[open] { position: fixed !important; inset: 0 auto auto 0 !important; margin: 0 !important; width: 100% !important; max-width: none !important; height: auto !important; max-height: none !important; overflow: visible !important; padding: 0 !important; border: 0 !important; border-radius: 0 !important; box-shadow: none !important; background: white !important; }
+            dialog.kivra-receipt-dialog::backdrop { background: transparent !important; }
+            .kivra-receipt-controls { display: none !important; }
+            .kivra-receipt-paper { max-width: 480px; margin: 0 auto; border: 0 !important; break-inside: avoid; print-color-adjust: exact; -webkit-print-color-adjust: exact; }
+          }
+        `}</style>
+        <div className="kivra-receipt-controls mb-3 flex items-center justify-between gap-2">
+          <h2 className="text-base font-semibold">Comprobante de pago</h2>
+          <Button type="button" variant="ghost" size="icon" aria-label="Cerrar recibo" onClick={() => dialogRef.current?.close()}><X className="h-5 w-5" /></Button>
+        </div>
+        <article className="kivra-receipt-paper rounded-xl border border-slate-200 bg-white p-4 text-sm text-slate-900 sm:p-6">
+          <header className="space-y-1 border-b border-slate-200 pb-4 text-center">
+            {logo && <img src={logo} alt="Logo del gimnasio" referrerPolicy="no-referrer" className="mx-auto mb-2 max-h-16 max-w-28 object-contain" onError={() => setLogo(null)} />}
+            <p className="text-xl font-bold">Kivra</p>
+            {gym && <p className="break-words font-medium">{gym}</p>}
+            <h3 className="pt-2 text-lg font-bold">Comprobante de pago</h3>
+            <p className="text-xs text-slate-600">Recibo N.º {String(payment.id).padStart(6, "0")}</p>
+            <p className="font-semibold text-emerald-700">Pago confirmado</p>
+          </header>
+          <dl className="space-y-3 py-4">
+            {rows.map(([label, value]) => <div key={label} className="grid grid-cols-[minmax(64px,1fr)_minmax(0,2fr)] gap-3">
+              <dt className="text-slate-600">{label}</dt><dd className="break-words text-right font-medium">{value}</dd>
+            </div>)}
+            <div className="flex flex-wrap items-center justify-between gap-2 border-t border-slate-200 pt-4 font-bold">
+              <dt>Total abonado</dt><dd className="text-xl text-cyan-700">{total}</dd>
+            </div>
+          </dl>
+          <footer className="space-y-1 border-t border-slate-200 pt-4 text-center">
+            <p>¡Gracias por tu pago!</p><p className="text-xs text-slate-600">Comprobante interno no fiscal</p>
+          </footer>
+        </article>
+        <div className="kivra-receipt-controls mt-4 space-y-2">
+          <Button type="button" className="w-full" onClick={() => window.print()}><Printer className="h-4 w-4" /> Imprimir / Guardar PDF</Button>
+          <Button type="button" variant="outline" className="w-full" onClick={() => dialogRef.current?.close()}>Cerrar recibo</Button>
+        </div>
+      </>}
+    </dialog>
+  </>;
 }
