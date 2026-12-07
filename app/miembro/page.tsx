@@ -39,6 +39,8 @@ interface MemberDashboardData {
   routine_id: number | null;
   expired_plan_name: string | null;
   expired_end_date: string | null;
+  remaining_days: number | null;
+  total_days: number | null;
 }
 
 interface RoutineData {
@@ -107,6 +109,8 @@ return (
         m.routine_id,
         s.start_date,
         s.end_date,
+        (s.end_date::date - public.kivra_today()) AS remaining_days,
+        (s.end_date::date - s.start_date::date) AS total_days,
         s.status AS sub_status,
         s.payment_status,
         mp.name AS plan_name,
@@ -118,8 +122,8 @@ return (
         FROM subscriptions sub
         WHERE sub.member_id = m.id
           AND sub.status IN ('active', 'scheduled')
-          AND sub.start_date <= CURRENT_DATE
-          AND sub.end_date > CURRENT_DATE
+          AND sub.start_date <= public.kivra_today()
+          AND sub.end_date > public.kivra_today()
         ORDER BY CASE WHEN sub.payment_status = 'paid' THEN 0 ELSE 1 END,
                  sub.start_date DESC, sub.id DESC
         LIMIT 1
@@ -131,7 +135,7 @@ return (
         JOIN membership_plans p ON p.id = sub.plan_id AND p.gym_id = m.gym_id
         WHERE sub.member_id = m.id AND sub.payment_status = 'paid'
           AND sub.status IN ('active', 'scheduled', 'expired')
-          AND sub.end_date <= CURRENT_DATE
+          AND sub.end_date <= public.kivra_today()
         ORDER BY sub.end_date DESC, sub.id DESC LIMIT 1
       ) previous ON s.plan_id IS NULL
       WHERE m.user_id = ${userId}
@@ -171,7 +175,10 @@ return (
           SELECT DISTINCT routine_id 
           FROM workout_logs 
           WHERE member_id = ${memberData.id} 
-            AND completed_at::date = CURRENT_DATE
+            AND (
+  completed_at AT TIME ZONE 'UTC'
+    AT TIME ZONE 'America/Argentina/Buenos_Aires'
+)::date = public.kivra_today()
         `.catch((err) => {
           console.error("Error al consultar logs:", err);
           return [];
@@ -220,21 +227,9 @@ return (
     (memberData as any)?.member_status === "suspended" ||
     (memberData as any)?.member_status === "inactive";
   
-  let daysRemaining = 0;
-  let isExpired = true;
-
-  if (memberData?.end_date) {
-    const today = new Date();
-    const endDate = new Date(memberData.end_date);
-    today.setHours(0, 0, 0, 0);
-    endDate.setHours(0, 0, 0, 0);
-    
-    const diffTime = endDate.getTime() - today.getTime();
-    daysRemaining = Math.max(0, Math.ceil(diffTime / (1000 * 60 * 60 * 24)));
-    isExpired = endDate <= today;
-  }
-
-  const totalDays = memberData?.start_date && memberData?.end_date ? Math.max(1, Math.round((new Date(memberData.end_date).getTime() - new Date(memberData.start_date).getTime()) / 86400000)) : 1;
+  const daysRemaining = Math.max(0, Number(memberData?.remaining_days ?? 0));
+  const isExpired = !memberData?.end_date || daysRemaining <= 0;
+  const totalDays = Math.max(1, Number(memberData?.total_days ?? 1));
   const remainingPercent = Math.max(0, Math.min(100, daysRemaining / totalDays * 100));
 
   // La suscripción está totalmente activa sólo si no está vencida Y su estado no es suspended/inactive

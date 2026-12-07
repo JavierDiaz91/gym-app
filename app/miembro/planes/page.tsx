@@ -34,11 +34,13 @@ export default async function MemberPlansPage() {
     LIMIT 1
   `;
   const subscriptions = await sql`
-    SELECT s.id, s.plan_id, s.payment_status, s.status FROM subscriptions s
-    JOIN membership_plans p ON p.id = s.plan_id AND p.gym_id = ${session.gymId}
-    WHERE s.member_id = ${member.id} AND s.status IN ('active','scheduled') AND s.end_date > CURRENT_DATE
-    ORDER BY CASE WHEN s.payment_status = 'paid' THEN 0 ELSE 1 END, s.end_date DESC
-  `;
+  SELECT s.id, s.plan_id, s.payment_status, s.status FROM subscriptions s
+  JOIN membership_plans p ON p.id = s.plan_id AND p.gym_id = ${session.gymId}
+  WHERE s.member_id = ${member.id}
+    AND s.status IN ('active','scheduled')
+    AND s.end_date > public.kivra_today()
+  ORDER BY CASE WHEN s.payment_status = 'paid' THEN 0 ELSE 1 END, s.end_date DESC
+`;
 
   const currentSubscription = subscriptions[0];
   const hasPaidOrScheduled = subscriptions.some(s => String(s.payment_status) === "paid" || String(s.status) === "scheduled");
