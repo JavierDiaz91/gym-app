@@ -22,6 +22,7 @@ import {
   Check,
   Lock
 } from "lucide-react";
+import { MemberCredential } from "@/components/member/member-credential";
 
 export const dynamic = "force-dynamic";
 export const revalidate = 0;
@@ -370,6 +371,14 @@ return (
         </div>
 
       </div>
+{/* Credencial personal de ingreso */}
+{memberData && (
+  <MemberCredential
+    gymId={Number(session.gymId)}
+    memberId={Number(memberData.id)}
+    memberName={`${memberData.first_name} ${memberData.last_name}`}
+  />
+)}
 
       {/* Tarjeta de Rutinas Asignadas */}
       {trainingEnabled && (
