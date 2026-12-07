@@ -22,6 +22,7 @@ import { AttendanceStat } from "./types/attendance";
 import { TrainerMember } from "./types/trainer";
 import { MemberRoutine } from "@/app/types/routine";
 import { createSessionToken, sessionCookieOptions, verifySessionToken } from "@/lib/session";
+import { parseMemberQr } from "@/lib/member-qr";
 
 // INTERFACES LOCALES
 interface RoutineExercise {
@@ -2904,17 +2905,38 @@ export async function registerAttendanceAction(
       };
     }
 
-    const cleanInput = memberIdentifier?.trim();
+    let cleanInput = memberIdentifier?.trim();
 
-    if (!cleanInput) {
-      return {
-        success: false,
-        error: "Ingresá un ID, email o nombre del socio",
-      };
-    }
+if (!cleanInput) {
+  return {
+    success: false,
+    error: "Ingresá un ID, email, nombre o credencial QR del socio",
+  };
+}
 
-    const isNumber = /^\d+$/.test(cleanInput);
-    const searchTerm = `%${cleanInput.toLowerCase()}%`;
+// Validar credencial QR de Kivra.
+if (cleanInput.startsWith("KIVRA:")) {
+  const credential = parseMemberQr(cleanInput);
+
+  if (!credential) {
+    return {
+      success: false,
+      error: "Código QR de Kivra inválido",
+    };
+  }
+
+  if (credential.gymId !== Number(gymId)) {
+    return {
+      success: false,
+      error: "La credencial pertenece a otro gimnasio",
+    };
+  }
+
+  cleanInput = String(credential.memberId);
+}
+
+const isNumber = /^\d+$/.test(cleanInput);
+const searchTerm = `%${cleanInput.toLowerCase()}%`;
 
     // 1. Buscar al socio dentro del gimnasio.
     // No registrar asistencia directamente en esta función.
