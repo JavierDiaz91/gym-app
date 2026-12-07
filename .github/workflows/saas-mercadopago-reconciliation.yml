@@ -1,6 +1,9 @@
+
 name: Kivra SaaS Mercado Pago reconciliation DEV
 
 on:
+  schedule:
+    - cron: "17,47 * * * *"
   workflow_dispatch:
 
 permissions:
@@ -12,15 +15,18 @@ concurrency:
 
 jobs:
   reconcile:
-    if: github.ref == 'refs/heads/audit/kivra-saas-billing-security'
+    if: github.ref == 'refs/heads/main' && vars.KIVRA_DEV_SAAS_RECONCILIATION_ENABLED == 'true'
 
     runs-on: ubuntu-latest
 
     timeout-minutes: 10
 
     steps:
-      - name: Checkout repository
+      - name: Checkout validated DEV commit
         uses: actions/checkout@v5
+        with:
+          ref: "5b0b22f4c7e72a00db7a749227d80ed5893a5690"
+          persist-credentials: false
 
       - name: Setup Node.js
         uses: actions/setup-node@v5
@@ -32,21 +38,7 @@ jobs:
       - name: Install dependencies
         run: npm ci --include=dev
 
-      - name: Validate TypeScript
-        run: npx tsc --noEmit
-
-      - name: Validate disabled reconciliation runner
-        env:
-          KIVRA_SAAS_ORDERS_RECONCILIATION_ENABLED: "false"
-        run: npm run reconcile:saas-mp
-
-      - name: Validate server-only compatibility
-        run: |
-          node --conditions=react-server --import tsx -e "require('server-only'); console.log('server-only OK')"
-
       - name: Reconcile SaaS Mercado Pago Orders
-        if: vars.KIVRA_DEV_SAAS_RECONCILIATION_ENABLED == 'true'
-
         timeout-minutes: 5
 
         env:
@@ -65,6 +57,6 @@ jobs:
           KIVRA_SAAS_ORDERS_WEBHOOK_ENABLED: "false"
 
           KIVRA_SAAS_ORDERS_RECONCILIATION_ENABLED: "true"
-          KIVRA_SAAS_ORDERS_RECONCILIATION_BATCH_SIZE: "20"
+          KIVRA_SAAS_ORDERS_RECONCILIATION_BATCH_SIZE: "5"
 
         run: npm run reconcile:saas-mp
