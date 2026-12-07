@@ -1,6 +1,7 @@
 "use client";
 
-import { useRef, useState } from "react";
+import { useEffect, useRef, useState } from "react";
+import { createPortal } from "react-dom";
 import { Button } from "@/components/ui/button";
 import { Printer, X } from "lucide-react";
 import { formatArgentinaDateTime } from "@/lib/datetime";
@@ -44,6 +45,11 @@ export function PrintReceiptButton({ payment, showLabel = false }: { payment: Re
   const dialogRef = useRef<HTMLDialogElement>(null);
   const [logo, setLogo] = useState<string | null>(null);
   const [open, setOpen] = useState(false);
+  useEffect(() => {
+    const dialog = dialogRef.current;
+    if (open && dialog && !dialog.open) dialog.showModal();
+  }, [open]);
+
   const amount = Number(payment.amount);
   if (!isConfirmedPayment(payment.status) || !Number.isFinite(amount) || amount < 0) return null;
 
@@ -61,7 +67,6 @@ export function PrintReceiptButton({ payment, showLabel = false }: { payment: Re
 
   const handleOpen = () => {
     setLogo(safeLogo(payment.logo_url));
-    dialogRef.current?.showModal();
     setOpen(true);
   };
 
@@ -69,11 +74,13 @@ export function PrintReceiptButton({ payment, showLabel = false }: { payment: Re
     <Button type="button" variant="ghost" size={showLabel ? "sm" : "icon"} onClick={handleOpen} aria-label="Ver recibo" title="Ver recibo">
       <Printer className="w-4 h-4" />{showLabel && <span>Ver recibo</span>}
     </Button>
+    {open && createPortal(
     <dialog ref={dialogRef} aria-label="Comprobante de pago" onClose={() => setOpen(false)} className="kivra-receipt-dialog fixed inset-0 m-auto max-h-[90dvh] w-[calc(100%-24px)] max-w-md overflow-y-auto rounded-2xl border border-border bg-card p-4 text-card-foreground shadow-xl backdrop:bg-black/70">
       {open && <>
         <style>{`
           @media print {
-            body:has(dialog.kivra-receipt-dialog[open]) * { visibility: hidden !important; }
+            body:has(> dialog.kivra-receipt-dialog[open]) > :not(dialog.kivra-receipt-dialog[open]) { display: none !important; }
+            body:has(> dialog.kivra-receipt-dialog[open]) { margin: 0 !important; padding: 0 !important; overflow: visible !important; }
             body:has(dialog.kivra-receipt-dialog[open]) dialog.kivra-receipt-dialog[open],
             body:has(dialog.kivra-receipt-dialog[open]) dialog.kivra-receipt-dialog[open] .kivra-receipt-paper,
             body:has(dialog.kivra-receipt-dialog[open]) dialog.kivra-receipt-dialog[open] .kivra-receipt-paper * { visibility: visible !important; }
@@ -113,6 +120,6 @@ export function PrintReceiptButton({ payment, showLabel = false }: { payment: Re
           <Button type="button" variant="outline" className="w-full" onClick={() => dialogRef.current?.close()}>Cerrar recibo</Button>
         </div>
       </>}
-    </dialog>
+    </dialog>, document.body)}
   </>;
 }
