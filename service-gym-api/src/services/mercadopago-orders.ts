@@ -564,6 +564,29 @@ export async function createMercadoPagoOrder(
     if (!response.ok || !isValidOrderId(mpOrderId)) {
       throw new MercadoPagoOrderError("MP_ORDER_CREATION_FAILED", "No se pudo confirmar la creación de la orden.");
     }
+    // Persist the remote order identity before requesting
+// additional information from Mercado Pago.
+const [identified] = await sql`
+  UPDATE public.mercadopago_orders
+  SET mp_order_id = ${mpOrderId},
+      updated_at = NOW()
+  WHERE id = ${String(locked.id)}::uuid
+    AND status = 'creating'
+    AND creation_lock_id = ${lockId}::uuid
+    AND payment_id IS NULL
+    AND (
+      mp_order_id IS NULL
+      OR mp_order_id = ${mpOrderId}
+    )
+  RETURNING id
+`;
+
+if (!identified) {
+  throw new MercadoPagoOrderError(
+    "ORDER_PERSISTENCE_FAILED",
+    "No se pudo guardar el identificador de la orden."
+  );
+}
     const remote = await getMercadoPagoOrder(mpOrderId, accessToken);
     const checkoutUrl = String(remote.checkout_url ?? "");
     if (String(remote.user_id ?? "") !== sellerId ||
