@@ -1,31 +1,65 @@
+
 // ======================================================
 // Kivra SaaS Mercado Pago Orders reconciliation runner
-// DEV only
+// Explicit DEV and PROD environment isolation
 // ======================================================
 
-const ALLOWED_DATABASE_HOST =
-  "ep-cold-night-ahc1wyc1-pooler.c-3.us-east-1.aws.neon.tech";
+const AUTHORIZED_CONTEXTS = {
+  development: {
+    isTest: true,
+    databaseHosts: [
+      "ep-cold-night-ahc1wyc1.c-3.us-east-1.aws.neon.tech",
+      "ep-cold-night-ahc1wyc1-pooler.c-3.us-east-1.aws.neon.tech",
+    ],
+    applicationId: "1092316834584192",
+    sellerId: "3437324738",
+    frontendOrigin:
+      "https://kivrasaas-dev.vercel.app",
+  },
 
-const ALLOWED_APPLICATION_ID =
-  "1092316834584192";
+  production: {
+    isTest: false,
+    databaseHosts: [
+      "ep-damp-recipe-ah8rktyk.c-3.us-east-1.aws.neon.tech",
+      "ep-damp-recipe-ah8rktyk-pooler.c-3.us-east-1.aws.neon.tech",
+    ],
+    applicationId: "2662716748694306",
+    sellerId: "168739289",
+    frontendOrigin:
+      "https://kivrasaas.vercel.app",
+  },
+} as const;
 
-const ALLOWED_SELLER_ID =
-  "3437324738";
-
-const ALLOWED_FRONTEND_ORIGIN =
-  "https://kivrasaas-dev.vercel.app";
+type ReconciliationEnvironment =
+  keyof typeof AUTHORIZED_CONTEXTS;
 
 // ======================================================
 // Validate environment before importing financial services
 // ======================================================
 
-function validateEnvironment(): void {
+function validateEnvironment(): ReconciliationEnvironment {
+  const environment =
+    process.env.KIVRA_SAAS_RECONCILIATION_ENVIRONMENT;
+
+  if (
+    environment !== "development" &&
+    environment !== "production"
+  ) {
+    throw new Error(
+      "Invalid reconciliation environment"
+    );
+  }
+
+  const context =
+    AUTHORIZED_CONTEXTS[environment];
+
   const requiredVariables = [
     "DATABASE_URL",
     "KIVRA_SAAS_MP_ACCESS_TOKEN",
     "KIVRA_SAAS_MP_APPLICATION_ID",
     "KIVRA_SAAS_MP_SELLER_ID",
     "KIVRA_PUBLIC_URL",
+    "KIVRA_SAAS_ORDERS_TEST_MODE",
   ];
 
   for (const name of requiredVariables) {
@@ -36,33 +70,83 @@ function validateEnvironment(): void {
     }
   }
 
+  // ====================================================
+  // Validate database connection
+  // ====================================================
+
   const database = new URL(
     process.env.DATABASE_URL!
   );
 
+  const allowedHosts: readonly string[] =
+    context.databaseHosts;
+
+  const allowedParameters = new Set([
+    "sslmode",
+    "channel_binding",
+  ]);
+
+  const parameterNames = Array.from(
+    database.searchParams.keys()
+  );
+
   if (
-    database.hostname !== ALLOWED_DATABASE_HOST ||
+    !allowedHosts.includes(database.hostname) ||
     !["postgres:", "postgresql:"].includes(
       database.protocol
-    )
+    ) ||
+    database.pathname !== "/neondb" ||
+    !database.username ||
+    !database.password ||
+    (
+      database.port !== "" &&
+      database.port !== "5432"
+    ) ||
+    database.hash !== "" ||
+    database.searchParams.get("sslmode") !==
+      "require" ||
+    parameterNames.some(
+      (name) => !allowedParameters.has(name)
+    ) ||
+    new Set(parameterNames).size !==
+      parameterNames.length
   ) {
     throw new Error(
-      "Unauthorized DEV database"
+      "Unauthorized reconciliation database"
     );
   }
 
+  const channelBinding =
+    database.searchParams.get("channel_binding");
+
   if (
-    process.env.KIVRA_SAAS_ORDERS_TEST_MODE !==
-    "true"
+    channelBinding !== null &&
+    channelBinding !== "require"
   ) {
     throw new Error(
-      "Mercado Pago test mode is required"
+      "Invalid database channel binding"
+    );
+  }
+
+  // ====================================================
+  // Validate Mercado Pago environment
+  // ====================================================
+
+  const expectedTestMode =
+    context.isTest ? "true" : "false";
+
+  if (
+    process.env.KIVRA_SAAS_ORDERS_TEST_MODE !==
+    expectedTestMode
+  ) {
+    throw new Error(
+      "Mercado Pago environment mismatch"
     );
   }
 
   if (
     process.env.KIVRA_SAAS_MP_APPLICATION_ID !==
-    ALLOWED_APPLICATION_ID
+    context.applicationId
   ) {
     throw new Error(
       "Unauthorized Mercado Pago application"
@@ -71,19 +155,23 @@ function validateEnvironment(): void {
 
   if (
     process.env.KIVRA_SAAS_MP_SELLER_ID !==
-    ALLOWED_SELLER_ID
+    context.sellerId
   ) {
     throw new Error(
       "Unauthorized Mercado Pago seller"
     );
   }
 
+  // ====================================================
+  // Validate frontend origin
+  // ====================================================
+
   const frontend = new URL(
     process.env.KIVRA_PUBLIC_URL!
   );
 
   if (
-    frontend.origin !== ALLOWED_FRONTEND_ORIGIN ||
+    frontend.origin !== context.frontendOrigin ||
     frontend.username ||
     frontend.password ||
     frontend.pathname !== "/" ||
@@ -91,9 +179,13 @@ function validateEnvironment(): void {
     frontend.hash
   ) {
     throw new Error(
-      "Unauthorized DEV frontend"
+      "Unauthorized reconciliation frontend"
     );
   }
+
+  // ====================================================
+  // Validate credential format
+  // ====================================================
 
   if (
     !process.env.KIVRA_SAAS_MP_ACCESS_TOKEN!
@@ -104,6 +196,8 @@ function validateEnvironment(): void {
       "Invalid Mercado Pago credential"
     );
   }
+
+  return environment;
 }
 
 // ======================================================
@@ -163,13 +257,14 @@ async function main(): Promise<void> {
     return;
   }
 
-  validateEnvironment();
+  const environment = validateEnvironment();
 
   const batchSize = getBatchSize();
 
   console.info(
-    "[KIVRA SAAS MP] DEV configuration validated",
+    "[KIVRA SAAS MP] Configuration validated",
     {
+      environment,
       batchSize,
     }
   );
@@ -190,6 +285,7 @@ async function main(): Promise<void> {
   console.info(
     "[KIVRA SAAS MP] Reconciliation finished",
     {
+      environment,
       ...result,
       durationMs: Date.now() - startedAt,
     }

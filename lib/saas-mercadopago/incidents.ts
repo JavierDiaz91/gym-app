@@ -37,6 +37,8 @@ export interface SaaSMPIncidentInput {
   orderId?: string;
   mpOrderId?: string;
   mpPaymentId?: string;
+  mpSellerId?: string | null;
+  mpApplicationId?: string | null;
   externalReference?: string;
   amount?: string;
   errorCode?: string;
@@ -46,35 +48,6 @@ export interface SaaSMPIncidentInput {
     | "settlement"
     | "webhook"
     | "reconciliation";
-}
-
-// ======================================================
-// Restrict database operations to DEV
-// ======================================================
-
-function assertDevelopmentDatabase(): void {
-  let hostname: string;
-
-  try {
-    hostname = new URL(
-      process.env.DATABASE_URL ?? ""
-    ).hostname;
-  } catch {
-    throw new SaaSMercadoPagoError(
-      "SAAS_MP_INVALID_DATABASE",
-      "La configuración de la base de datos no es válida."
-    );
-  }
-
-  if (
-    hostname !==
-    "ep-cold-night-ahc1wyc1-pooler.c-3.us-east-1.aws.neon.tech"
-  ) {
-    throw new SaaSMercadoPagoError(
-      "SAAS_MP_DATABASE_NOT_ALLOWED",
-      "El registro de incidentes solo está permitido en DEV."
-    );
-  }
 }
 
 // ======================================================
@@ -90,6 +63,15 @@ function isPositiveInteger(value: unknown): boolean {
   );
 }
 
+export function normalizeSaaSMPIncidentAccountId(value: unknown): string | null {
+  if (typeof value === "number" && Number.isSafeInteger(value) && value > 0) {
+    value = String(value);
+  }
+  return typeof value === "string" && /^[0-9]{1,50}$/.test(value)
+    ? value
+    : null;
+}
+
 function isUuid(value: string): boolean {
   return /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(
     value
@@ -103,7 +85,7 @@ function isUuid(value: string): boolean {
 export async function registerSaaSMPIncident(
   input: SaaSMPIncidentInput
 ): Promise<string> {
-  assertDevelopmentDatabase();
+  // Validate the authorized environment and database.
 
   const config = getSaaSMercadoPagoConfig();
 
@@ -118,6 +100,11 @@ export async function registerSaaSMPIncident(
 
   const externalReference =
     input.externalReference ?? null;
+
+  const mpSellerId = input.mpSellerId === undefined
+    ? config.sellerId : normalizeSaaSMPIncidentAccountId(input.mpSellerId);
+  const mpApplicationId = input.mpApplicationId === undefined
+    ? config.applicationId : normalizeSaaSMPIncidentAccountId(input.mpApplicationId);
 
   // Validate invoice and gym context.
 
@@ -148,15 +135,16 @@ export async function registerSaaSMPIncident(
     );
   }
 
-  // Validate provider identifiers.
+  // Evidence may refer to either environment; payment validation remains strict.
 
   if (
     mpOrderId !== null &&
-    !isValidSaaSMPOrderId(mpOrderId)
+    !isValidSaaSMPOrderId(mpOrderId, true) &&
+    !isValidSaaSMPOrderId(mpOrderId, false)
   ) {
     throw new SaaSMercadoPagoError(
       "SAAS_MP_INVALID_INCIDENT_REMOTE_ORDER",
-      "El identificador remoto no es válido."
+      "El identificador remoto del incidente no es válido."
     );
   }
 
@@ -215,21 +203,27 @@ export async function registerSaaSMPIncident(
   }
 
   // Generate a deterministic incident identity.
+  // Preserve existing DEV incident keys.
 
-  const identity = JSON.stringify([
-  "dev",
-  config.applicationId,
-  config.sellerId,
-  input.type,
-  invoiceId,
-  gymId,
-  orderId,
-  mpOrderId,
-  mpPaymentId,
-  externalReference,
-  amount,
-  amount === null ? null : "ARS",
-]);
+  const identityParts = [
+    config.isTest ? "dev" : "prod",
+    config.applicationId,
+    config.sellerId,
+    input.type,
+    invoiceId,
+    gymId,
+    orderId,
+    mpOrderId,
+    mpPaymentId,
+    externalReference,
+    amount,
+    amount === null ? null : "ARS",
+  ];
+
+  if (mpSellerId !== config.sellerId || mpApplicationId !== config.applicationId) {
+    identityParts.push("observed_accounts_v1", mpSellerId, mpApplicationId);
+  }
+  const identity = JSON.stringify(identityParts);
 
   const hash = createHash("sha256")
     .update(identity)
@@ -243,6 +237,8 @@ export async function registerSaaSMPIncident(
 
   const details = {
     source: input.source,
+    expected_seller_id: config.sellerId,
+    expected_application_id: config.applicationId,
     error_code:
       typeof input.errorCode === "string" &&
       /^[A-Z0-9_]{1,100}$/.test(input.errorCode)
@@ -260,8 +256,8 @@ export async function registerSaaSMPIncident(
       ${orderId}::uuid,
       ${mpOrderId}::text,
       ${mpPaymentId}::text,
-      ${config.sellerId}::text,
-      ${config.applicationId}::text,
+      ${mpSellerId}::text,
+      ${mpApplicationId}::text,
       ${externalReference}::text,
       ${amount}::numeric,
       ${amount === null ? null : "ARS"}::text,

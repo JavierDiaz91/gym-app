@@ -4,6 +4,7 @@ import { sql } from "@/lib/db";
 
 import {
   getSaaSMercadoPagoConfig,
+  type SaaSMercadoPagoConfig,
   SaaSMercadoPagoError,
 } from "./config";
 
@@ -68,35 +69,6 @@ interface ReconciliationCandidate {
 }
 
 // ======================================================
-// Restrict reconciliation to DEV
-// ======================================================
-
-function assertDevelopmentDatabase(): void {
-  let hostname: string;
-
-  try {
-    hostname = new URL(
-      process.env.DATABASE_URL ?? ""
-    ).hostname;
-  } catch {
-    throw new SaaSMercadoPagoError(
-      "SAAS_MP_INVALID_DATABASE",
-      "La conexión a la base de datos no es válida."
-    );
-  }
-
-  if (
-    hostname !==
-    "ep-cold-night-ahc1wyc1-pooler.c-3.us-east-1.aws.neon.tech"
-  ) {
-    throw new SaaSMercadoPagoError(
-      "SAAS_MP_DATABASE_NOT_ALLOWED",
-      "La conciliación está restringida a DEV."
-    );
-  }
-}
-
-// ======================================================
 // Independent reconciliation activation
 // ======================================================
 
@@ -146,6 +118,7 @@ function getSafeErrorCode(
 // ======================================================
 
 async function claimCandidate(
+  config: SaaSMercadoPagoConfig,
   candidate: ReconciliationCandidate
 ): Promise<number | null> {
   const [claimed] = await sql`
@@ -169,7 +142,9 @@ async function claimCandidate(
     WHERE o.id = ${candidate.id}::uuid
       AND o.invoice_id = i.id
       AND o.gym_id = i.gym_id
-      AND o.is_test = TRUE
+      AND o.is_test = ${config.isTest}::boolean
+      AND o.mp_seller_id = ${config.sellerId}
+      AND o.mp_application_id = ${config.applicationId}
       AND o.payment_id IS NULL
       AND o.reconciliation_attempts =
         ${candidate.reconciliation_attempts}::integer
@@ -216,6 +191,7 @@ async function claimCandidate(
 // ======================================================
 
 async function scheduleNextReconciliation(
+  config: SaaSMercadoPagoConfig,
   candidate: ReconciliationCandidate,
   attempts: number,
   errorCode: string | null,
@@ -248,7 +224,9 @@ async function scheduleNextReconciliation(
     WHERE o.id = ${candidate.id}::uuid
       AND o.invoice_id = i.id
       AND o.gym_id = i.gym_id
-      AND o.is_test = TRUE
+      AND o.is_test = ${config.isTest}::boolean
+      AND o.mp_seller_id = ${config.sellerId}
+      AND o.mp_application_id = ${config.applicationId}
       AND o.payment_id IS NULL
       AND o.reconciliation_attempts =
         ${attempts}::integer
@@ -266,6 +244,7 @@ async function scheduleNextReconciliation(
 // ======================================================
 
 async function recoverAbandonedCreation(
+  config: SaaSMercadoPagoConfig,
   candidate: ReconciliationCandidate,
   attempts: number
 ): Promise<boolean> {
@@ -289,7 +268,9 @@ async function recoverAbandonedCreation(
     WHERE o.id = ${candidate.id}::uuid
       AND o.invoice_id = i.id
       AND o.gym_id = i.gym_id
-      AND o.is_test = TRUE
+      AND o.is_test = ${config.isTest}::boolean
+      AND o.mp_seller_id = ${config.sellerId}
+      AND o.mp_application_id = ${config.applicationId}
       AND o.status = 'creating'
       AND o.creation_attempts > 0
       AND o.payment_id IS NULL
@@ -362,8 +343,6 @@ export async function reconcileSaaSMercadoPagoOrders(
     return result;
   }
 
-  assertDevelopmentDatabase();
-
   const config = getSaaSMercadoPagoConfig();
 
   if (
@@ -392,7 +371,7 @@ export async function reconcileSaaSMercadoPagoOrders(
       external_reference,
       amount::text AS amount
     FROM public.saas_mp_orders
-    WHERE is_test = TRUE
+    WHERE is_test = ${config.isTest}::boolean
       AND mp_seller_id = ${config.sellerId}
       AND mp_application_id =
         ${config.applicationId}
@@ -450,6 +429,7 @@ export async function reconcileSaaSMercadoPagoOrders(
 
     try {
       attempts = await claimCandidate(
+        config,
         candidate
       );
 
@@ -465,6 +445,7 @@ export async function reconcileSaaSMercadoPagoOrders(
       if (candidate.status === "creating") {
         const recovered =
           await recoverAbandonedCreation(
+            config,
             candidate,
             attempts
           );
@@ -486,6 +467,9 @@ export async function reconcileSaaSMercadoPagoOrders(
           payment_id
         FROM public.saas_mp_orders
         WHERE id = ${candidate.id}::uuid
+          AND is_test = ${config.isTest}::boolean
+          AND mp_seller_id = ${config.sellerId}
+          AND mp_application_id = ${config.applicationId}
       `;
 
       if (
@@ -511,12 +495,13 @@ export async function reconcileSaaSMercadoPagoOrders(
       // Missing remote order identity
       // ================================================
 
-      if (!isValidSaaSMPOrderId(mpOrderId)) {
+      if (!isValidSaaSMPOrderId(mpOrderId, config.isTest)) {
         await registerUncertainCreation(
           candidate
         );
 
         await scheduleNextReconciliation(
+          config,
           candidate,
           attempts,
           "SAAS_MP_REMOTE_ORDER_ID_MISSING",
@@ -565,6 +550,7 @@ export async function reconcileSaaSMercadoPagoOrders(
           "requires_review"
         ) {
           await scheduleNextReconciliation(
+            config,
             candidate,
             attempts,
             settlement.errorCode ??
@@ -579,6 +565,7 @@ export async function reconcileSaaSMercadoPagoOrders(
           settlement.status === "not_found"
         ) {
           await scheduleNextReconciliation(
+            config,
             candidate,
             attempts,
             "SAAS_MP_LOCAL_ORDER_NOT_FOUND"
@@ -589,6 +576,7 @@ export async function reconcileSaaSMercadoPagoOrders(
         }
 
         await scheduleNextReconciliation(
+          config,
           candidate,
           attempts,
           null
@@ -604,6 +592,7 @@ export async function reconcileSaaSMercadoPagoOrders(
 
       if (recovery.status === "recovered") {
         await scheduleNextReconciliation(
+          config,
           candidate,
           attempts,
           null
@@ -621,6 +610,7 @@ export async function reconcileSaaSMercadoPagoOrders(
         recovery.status === "requires_review"
       ) {
         await scheduleNextReconciliation(
+          config,
           candidate,
           attempts,
           recovery.errorCode ??
@@ -633,6 +623,7 @@ export async function reconcileSaaSMercadoPagoOrders(
 
       if (recovery.status === "not_found") {
         await scheduleNextReconciliation(
+          config,
           candidate,
           attempts,
           "SAAS_MP_LOCAL_ORDER_NOT_FOUND"
@@ -647,6 +638,7 @@ export async function reconcileSaaSMercadoPagoOrders(
       // ================================================
 
       await scheduleNextReconciliation(
+        config,
         candidate,
         attempts,
         null
@@ -671,6 +663,7 @@ export async function reconcileSaaSMercadoPagoOrders(
       if (attempts !== null) {
         try {
           await scheduleNextReconciliation(
+            config,
             candidate,
             attempts,
             errorCode

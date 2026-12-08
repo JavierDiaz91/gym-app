@@ -11,16 +11,8 @@ import {
   createSaaSMercadoPagoOrder,
 } from "@/lib/saas-mercadopago/orders";
 
-import {
-  POST as createLegacyPreference,
-} from "../preference/route";
-
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
-
-// ======================================================
-// Response helper
-// ======================================================
 
 function respond(
   status: number,
@@ -34,16 +26,10 @@ function respond(
   });
 }
 
-// ======================================================
-// Centralized SaaS checkout
-// ======================================================
-
 export async function POST(
   request: NextRequest
 ): Promise<NextResponse> {
   try {
-    // Validate authenticated administrator.
-
     const session = await getSession();
 
     if (!session) {
@@ -77,28 +63,19 @@ export async function POST(
       });
     }
 
-    // Validate request origin.
-
     const configuredOrigin = new URL(
       process.env.KIVRA_PUBLIC_URL ?? ""
     ).origin;
 
     if (
-      request.headers.get("origin") !==
-      configuredOrigin
+      request.headers.get("origin") !== configuredOrigin
     ) {
       return respond(403, {
         error: "Origen de solicitud no autorizado.",
       });
     }
 
-    // Preserve request body for legacy delegation.
-
-    const body = await request
-      .clone()
-      .json()
-      .catch(() => null);
-
+    const body = await request.json().catch(() => null);
     const invoiceId = body?.invoiceId;
 
     if (
@@ -112,7 +89,11 @@ export async function POST(
       });
     }
 
-    // Validate global payment availability.
+    if (!isSaaSOrdersEnabled()) {
+      return respond(403, {
+        error: "El pago online no está disponible.",
+      });
+    }
 
     const [settings] = await sql`
       SELECT mp_payments_enabled
@@ -126,41 +107,18 @@ export async function POST(
       });
     }
 
-    // ==================================================
-    // Orders checkout
-    // Never fall back to Preferences after an error.
-    // ==================================================
+    const result = await createSaaSMercadoPagoOrder({
+      invoiceId,
+      gymId,
+      userId,
+    });
 
-    if (isSaaSOrdersEnabled()) {
-      const result =
-        await createSaaSMercadoPagoOrder({
-          invoiceId,
-          gymId,
-          userId,
-        });
-
-      return respond(200, {
-        checkoutUrl: result.checkoutUrl,
-        checkoutMode: result.checkoutMode,
-        orderId: result.orderId,
-        reused: result.reused,
-      });
-    }
-
-    // ==================================================
-    // Legacy checkout
-    // ==================================================
-
-    if (
-      process.env.KIVRA_SAAS_TEST_CHECKOUT_ENABLED !==
-      "true"
-    ) {
-      return respond(403, {
-        error: "El pago online no está disponible.",
-      });
-    }
-
-    return await createLegacyPreference(request);
+    return respond(200, {
+      checkoutUrl: result.checkoutUrl,
+      checkoutMode: result.checkoutMode,
+      orderId: result.orderId,
+      reused: result.reused,
+    });
 
   } catch (error) {
     const code =

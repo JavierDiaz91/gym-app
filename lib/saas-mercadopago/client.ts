@@ -1,7 +1,9 @@
+
 import "server-only";
 
 import {
   SaaSMercadoPagoError,
+  isSaaSMPTestMode,
   type SaaSMercadoPagoConfig,
 } from "./config";
 
@@ -23,15 +25,28 @@ function isJsonObject(value: unknown): value is JsonObject {
 }
 
 // ======================================================
-// Validate Mercado Pago identifiers
+// Validate Mercado Pago identifiers by environment
 // ======================================================
 
 export function isValidSaaSMPOrderId(
-  value: unknown
+  value: unknown,
+  isTest: boolean = isSaaSMPTestMode()
 ): value is string {
+  if (typeof value !== "string") {
+    return false;
+  }
+
+  if (isTest === true) {
+    return /^ORDTST[A-Z0-9]{1,94}$/.test(value);
+  }
+
+  if (isTest !== false) {
+    return false;
+  }
+
   return (
-    typeof value === "string" &&
-    /^ORDTST[A-Z0-9]{1,94}$/.test(value)
+    /^ORD[A-Z0-9]{1,97}$/.test(value) &&
+    !value.startsWith("ORDTST")
   );
 }
 
@@ -41,9 +56,10 @@ export function isValidSaaSMPOrderId(
 
 export function isValidSaaSCheckoutUrl(
   checkoutUrl: string,
-  mpOrderId: string
+  mpOrderId: string,
+  isTest: boolean = isSaaSMPTestMode()
 ): boolean {
-  if (!isValidSaaSMPOrderId(mpOrderId)) {
+  if (!isValidSaaSMPOrderId(mpOrderId, isTest)) {
     return false;
   }
 
@@ -128,7 +144,7 @@ async function requestMercadoPago(
     ) {
       throw new SaaSMercadoPagoError(
         "SAAS_MP_INVALID_REQUEST",
-        "La solicitud de creación no es válida."
+        "La solicitud de creacion no es valida."
       );
     }
 
@@ -156,7 +172,7 @@ async function requestMercadoPago(
   } catch {
     throw new SaaSMercadoPagoError(
       "SAAS_MP_NETWORK_ERROR",
-      "No se pudo confirmar la comunicación con Mercado Pago."
+      "No se pudo confirmar la comunicacion con Mercado Pago."
     );
   }
 
@@ -178,7 +194,7 @@ async function requestMercadoPago(
   if (!isJsonObject(data)) {
     throw new SaaSMercadoPagoError(
       "SAAS_MP_INVALID_RESPONSE",
-      "La respuesta de Mercado Pago no es válida."
+      "La respuesta de Mercado Pago no es valida."
     );
   }
 
@@ -186,7 +202,7 @@ async function requestMercadoPago(
 }
 
 // ======================================================
-// Verify seller account
+// Verify seller identity and account environment
 // ======================================================
 
 export async function verifySaaSMercadoPagoAccount(
@@ -204,6 +220,36 @@ export async function verifySaaSMercadoPagoAccount(
       "La credencial no corresponde al vendedor configurado."
     );
   }
+
+  if (account.site_id !== "MLA") {
+    throw new SaaSMercadoPagoError(
+      "SAAS_MP_INVALID_ACCOUNT_SITE",
+      "La cuenta no corresponde a Mercado Pago Argentina."
+    );
+  }
+
+  const tags = account.tags;
+
+  if (
+    !Array.isArray(tags) ||
+    !tags.every(
+      (tag: unknown) => typeof tag === "string"
+    )
+  ) {
+    throw new SaaSMercadoPagoError(
+      "SAAS_MP_INVALID_ACCOUNT_TAGS",
+      "No se pudo verificar el tipo de cuenta."
+    );
+  }
+
+  const isTestAccount = tags.includes("test_user");
+
+  if (isTestAccount !== config.isTest) {
+    throw new SaaSMercadoPagoError(
+      "SAAS_MP_ACCOUNT_MODE_MISMATCH",
+      "La cuenta de Mercado Pago no corresponde al ambiente autorizado."
+    );
+  }
 }
 
 // ======================================================
@@ -214,10 +260,10 @@ export async function getSaaSMercadoPagoOrder(
   config: SaaSMercadoPagoConfig,
   mpOrderId: string
 ): Promise<JsonObject> {
-  if (!isValidSaaSMPOrderId(mpOrderId)) {
+  if (!isValidSaaSMPOrderId(mpOrderId, config.isTest)) {
     throw new SaaSMercadoPagoError(
       "SAAS_MP_INVALID_ORDER_ID",
-      "El identificador de la orden no es válido."
+      "El identificador de la orden no corresponde al ambiente autorizado."
     );
   }
 
@@ -254,10 +300,10 @@ export async function createSaaSMercadoPagoRemoteOrder(
     idempotencyKey
   );
 
-  if (!isValidSaaSMPOrderId(order.id)) {
+  if (!isValidSaaSMPOrderId(order.id, config.isTest)) {
     throw new SaaSMercadoPagoError(
       "SAAS_MP_INVALID_CREATED_ORDER",
-      "No se pudo confirmar una orden de prueba válida."
+      "No se pudo confirmar una orden valida para el ambiente autorizado."
     );
   }
 
@@ -287,7 +333,10 @@ export function validateSaaSRemoteOrderContext(
     toSaaSAmountCents(order.total_amount);
 
   if (
-    !isValidSaaSMPOrderId(expected.mpOrderId) ||
+    !isValidSaaSMPOrderId(
+      expected.mpOrderId,
+      config.isTest
+    ) ||
     order.id !== expected.mpOrderId ||
     String(order.user_id ?? "") !== config.sellerId ||
     !isJsonObject(integrationData) ||

@@ -51,6 +51,8 @@ jobs:
 
           KIVRA_PUBLIC_URL: "https://kivrasaas-dev.vercel.app"
 
+          KIVRA_SAAS_RECONCILIATION_ENVIRONMENT: "development"
+
           KIVRA_SAAS_ORDERS_TEST_MODE: "true"
 
           KIVRA_SAAS_ORDERS_ENABLED: "false"
