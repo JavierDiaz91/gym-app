@@ -3080,7 +3080,7 @@ export async function createPayment(formData: FormData) {
   memberId <= 0 ||
   !Number.isSafeInteger(planId) ||
   planId <= 0 ||
-  !["efectivo", "transferencia"].includes(paymentMethod)
+  !["efectivo", "transferencia", "tarjeta"].includes(paymentMethod)
 ) {
   return {
     success: false,
