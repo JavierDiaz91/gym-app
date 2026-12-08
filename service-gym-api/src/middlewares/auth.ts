@@ -153,6 +153,16 @@ export async function authenticate(
     AND u.role = ${payload.role}
     AND u.gym_id IS NOT DISTINCT FROM ${payload.gymId}::integer
     AND u.session_version = ${payload.sessionVersion}
+AND (
+  u.role <> 'trainer'
+  OR EXISTS (
+    SELECT 1
+    FROM public.trainers t
+    WHERE t.user_id = u.id
+      AND t.gym_id = u.gym_id
+      AND t.is_active = true
+  )
+)
   LIMIT 1
 `;
 

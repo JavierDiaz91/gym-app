@@ -196,6 +196,16 @@ export async function loginUser(formData: FormData) {
         session_version
       FROM public.users
       WHERE email = ${email}
+      AND (
+  role <> 'trainer'
+  OR EXISTS (
+    SELECT 1
+    FROM public.trainers t
+    WHERE t.user_id = users.id
+      AND t.gym_id = users.gym_id
+      AND t.is_active = true
+  )
+)
       LIMIT 1
     `;
 
@@ -321,6 +331,16 @@ await releaseLoginAttempt(
       FROM public.users
       WHERE id = ${user.id}
         AND session_version = ${sessionVersion}
+        AND (
+  role <> 'trainer'
+  OR EXISTS (
+    SELECT 1
+    FROM public.trainers t
+    WHERE t.user_id = users.id
+      AND t.gym_id = users.gym_id
+      AND t.is_active = true
+  )
+)
         AND password_hash = ${user.password_hash}
         AND role = ${user.role}
         AND gym_id IS NOT DISTINCT FROM ${sessionData.gymId}::integer
@@ -396,6 +416,16 @@ export async function getSession() {
       AND role = ${payload.role}
       AND gym_id IS NOT DISTINCT FROM ${payload.gymId}::integer
       AND session_version = ${payload.sessionVersion}
+      AND (
+  role <> 'trainer'
+  OR EXISTS (
+    SELECT 1
+    FROM public.trainers t
+    WHERE t.user_id = users.id
+      AND t.gym_id = users.gym_id
+      AND t.is_active = true
+  )
+)
   `;
 
   if (!user) return null;
@@ -920,6 +950,289 @@ export async function assignMemberToTrainer(email: string, _sessionUserId: numbe
     return { error: "Ocurrió un error al vincular el alumno." };
   }
 }
+export async function getTrainerProfile(trainerId: number) {
+  try {
+    const session = await requireGymAdminSession();
+    await requireModuleAccess(session, "trainers");
+
+    if (!Number.isSafeInteger(trainerId) || trainerId <= 0) {
+      return {
+        success: false,
+        error: "Entrenador inválido."
+      };
+    }
+
+    const [trainer] = await sql`
+      SELECT
+        t.id,
+        t.first_name,
+        t.last_name,
+        u.email,
+        t.specialization,
+        t.bio,
+        t.is_active,
+        t.created_at,
+
+        permissions.can_view_members,
+        permissions.can_view_classes,
+
+        CASE
+          WHEN permissions.can_view_members IS TRUE THEN (
+            SELECT COUNT(*)::integer
+            FROM public.members m
+            WHERE m.trainer_id = t.id
+              AND m.gym_id = t.gym_id
+          )
+          ELSE NULL
+        END AS total_members,
+
+        CASE
+          WHEN permissions.can_view_classes IS TRUE THEN (
+            SELECT COUNT(*)::integer
+            FROM public.classes c
+            WHERE c.trainer_id = t.id
+              AND c.is_active = true
+          )
+          ELSE NULL
+        END AS active_classes
+
+      FROM public.trainers t
+
+      JOIN public.users u
+        ON u.id = t.user_id
+        AND u.gym_id = t.gym_id
+        AND u.role = 'trainer'
+
+      CROSS JOIN LATERAL (
+        SELECT
+          public.kivra_gym_module_enabled(
+            t.gym_id,
+            'members'::text,
+            ${session.role}::text
+          ) AS can_view_members,
+
+          public.kivra_gym_module_enabled(
+            t.gym_id,
+            'classes'::text,
+            ${session.role}::text
+          ) AS can_view_classes
+      ) permissions
+
+      WHERE t.id = ${trainerId}
+        AND t.gym_id = ${session.gymId}
+
+      LIMIT 1
+    `;
+
+    if (!trainer) {
+      return {
+        success: false,
+        error: "Entrenador no encontrado."
+      };
+    }
+
+    return {
+      success: true,
+      trainer: {
+        id: Number(trainer.id),
+        first_name: String(trainer.first_name),
+        last_name: String(trainer.last_name),
+        email: String(trainer.email),
+        specialization: trainer.specialization ?? "",
+        bio: trainer.bio ?? "",
+        is_active: trainer.is_active === true,
+        created_at: trainer.created_at,
+
+        can_view_members:
+          trainer.can_view_members === true,
+
+        can_view_classes:
+          trainer.can_view_classes === true,
+
+        total_members:
+          trainer.can_view_members === true
+            ? Number(trainer.total_members)
+            : null,
+
+        active_classes:
+          trainer.can_view_classes === true
+            ? Number(trainer.active_classes)
+            : null
+      }
+    };
+  } catch (error) {
+    console.error(
+      "Error al obtener perfil del entrenador:",
+      error
+    );
+
+    return {
+      success: false,
+      error: "No se pudo obtener el perfil del entrenador."
+    };
+  }
+}
+
+export async function updateTrainer(
+  trainerId: number,
+  formData: FormData
+) {
+  try {
+    const session = await requireGymAdminSession();
+    await requireModuleAccess(session, "trainers");
+
+    if (!Number.isSafeInteger(trainerId) || trainerId <= 0) {
+      return { success: false, error: "Entrenador inválido." };
+    }
+
+    const firstName = String(
+      formData.get("first_name") ?? ""
+    ).trim();
+
+    const lastName = String(
+      formData.get("last_name") ?? ""
+    ).trim();
+
+    const email = String(
+      formData.get("email") ?? ""
+    ).trim().toLowerCase();
+
+    const specialization = String(
+      formData.get("specialization") ?? ""
+    ).trim();
+
+    const bio = String(
+      formData.get("bio") ?? ""
+    ).trim();
+
+    const activeValue = formData.get("is_active");
+
+    if (
+      activeValue !== "true" &&
+      activeValue !== "false"
+    ) {
+      return {
+        success: false,
+        error: "Estado del entrenador inválido."
+      };
+    }
+
+    const isActive = activeValue === "true";
+
+    if (
+      !firstName ||
+      !lastName ||
+      firstName.length > 100 ||
+      lastName.length > 100
+    ) {
+      return {
+        success: false,
+        error: "Nombre o apellido inválido."
+      };
+    }
+
+    if (
+      email.length > 254 ||
+      !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email)
+    ) {
+      return {
+        success: false,
+        error: "Correo electrónico inválido."
+      };
+    }
+
+    if (
+      specialization.length > 255 ||
+      bio.length > 5000
+    ) {
+      return {
+        success: false,
+        error: "La información profesional es demasiado extensa."
+      };
+    }
+
+    const [updated] = await sql`
+      WITH target AS (
+        SELECT
+          t.id,
+          t.user_id,
+          t.is_active,
+          u.email
+        FROM public.trainers t
+        JOIN public.users u
+          ON u.id = t.user_id
+          AND u.gym_id = t.gym_id
+          AND u.role = 'trainer'
+        WHERE t.id = ${trainerId}
+          AND t.gym_id = ${session.gymId}
+        FOR UPDATE OF t, u
+      ),
+      updated_user AS (
+        UPDATE public.users u
+        SET
+          email = ${email},
+          updated_at = NOW(),
+          session_version = u.session_version +
+            CASE
+              WHEN target.email IS DISTINCT FROM ${email}
+                OR target.is_active IS DISTINCT FROM ${isActive}
+              THEN 1
+              ELSE 0
+            END
+        FROM target
+        WHERE u.id = target.user_id
+          AND u.gym_id = ${session.gymId}
+          AND u.role = 'trainer'
+        RETURNING u.id
+      ),
+      updated_trainer AS (
+        UPDATE public.trainers t
+        SET
+          first_name = ${firstName},
+          last_name = ${lastName},
+          specialization = ${specialization || null},
+          bio = ${bio || null},
+          is_active = ${isActive},
+          updated_at = NOW()
+        FROM target, updated_user
+        WHERE t.id = target.id
+          AND t.user_id = updated_user.id
+          AND t.gym_id = ${session.gymId}
+        RETURNING t.id
+      )
+      SELECT id FROM updated_trainer
+    `;
+
+    if (!updated) {
+      return {
+        success: false,
+        error: "Entrenador no encontrado."
+      };
+    }
+
+    revalidatePath("/admin/entrenadores");
+    revalidatePath("/admin/clases");
+    revalidatePath("/admin/miembros");
+    revalidatePath("/trainer");
+
+    return { success: true };
+
+  } catch (error) {
+    console.error("Error al actualizar entrenador:", error);
+
+    if ((error as { code?: string })?.code === "23505") {
+      return {
+        success: false,
+        error: "El correo electrónico ya está registrado."
+      };
+    }
+
+    return {
+      success: false,
+      error: "No se pudo actualizar el entrenador."
+    };
+  }
+}
 
 export async function createTrainer(formData: FormData) {
   const firstName = formData.get("first_name") as string;
@@ -1177,6 +1490,181 @@ export async function getTrainerRoutines(_userId: number) {
     console.error("❌ Error en getTrainerRoutines:", error);
     return [];
   }
+}
+
+export async function getTrainerMembersFromAdmin(
+  trainerId: number
+) {
+  const session = await requireGymAdminSession();
+
+  try {
+    await requireModuleAccess(session, "trainers");
+    await requireModuleAccess(session, "members");
+  } catch (error) {
+    if (
+      error instanceof Error &&
+      error.message === "El módulo no está habilitado"
+    ) {
+      return null;
+    }
+
+    throw error;
+  }
+
+  if (!Number.isSafeInteger(trainerId) || trainerId <= 0) {
+    return null;
+  }
+
+  const rows = await sql`
+    SELECT
+      t.id AS trainer_id,
+      t.first_name AS trainer_first_name,
+      t.last_name AS trainer_last_name,
+      t.is_active AS trainer_is_active,
+      m.id AS member_id,
+      m.first_name,
+      m.last_name,
+      m.phone,
+      m.status,
+      u.email
+    FROM public.trainers t
+    LEFT JOIN public.members m
+      ON m.trainer_id = t.id
+      AND m.gym_id = t.gym_id
+    LEFT JOIN public.users u
+      ON u.id = m.user_id
+      AND u.gym_id = t.gym_id
+      AND u.role = 'member'
+    WHERE t.id = ${trainerId}
+      AND t.gym_id = ${session.gymId}
+    ORDER BY m.first_name, m.last_name, m.id
+  `;
+
+  if (!rows.length) {
+    return null;
+  }
+
+  const trainer = rows[0];
+
+  return {
+    trainer: {
+      id: Number(trainer.trainer_id),
+      first_name: String(trainer.trainer_first_name),
+      last_name: String(trainer.trainer_last_name),
+      is_active: trainer.trainer_is_active === true,
+    },
+    members: rows
+      .filter((row) => row.member_id != null)
+      .map((row) => ({
+        id: Number(row.member_id),
+        first_name: String(row.first_name ?? ""),
+        last_name: String(row.last_name ?? ""),
+        email: String(row.email ?? ""),
+        phone: String(row.phone ?? ""),
+        status: String(row.status ?? ""),
+      })),
+  };
+}
+
+export async function getTrainerClassesFromAdmin(
+  trainerId: number
+) {
+  const session = await requireGymAdminSession();
+
+  try {
+    await requireModuleAccess(session, "trainers");
+    await requireModuleAccess(session, "classes");
+  } catch (error) {
+    if (
+      error instanceof Error &&
+      error.message === "El módulo no está habilitado"
+    ) {
+      return null;
+    }
+
+    throw error;
+  }
+
+  if (!Number.isSafeInteger(trainerId) || trainerId <= 0) {
+    return null;
+  }
+
+  const rows = await sql`
+    SELECT
+      t.id AS trainer_id,
+      t.first_name,
+      t.last_name,
+      t.is_active AS trainer_is_active,
+      c.id AS class_id,
+      c.name,
+      c.description,
+      c.category,
+      c.capacity,
+      c.duration_minutes,
+      c.difficulty,
+      c.is_active AS class_is_active,
+      COALESCE(
+        (
+          SELECT json_agg(
+            json_build_object(
+              'id', s.id,
+              'day_of_week', s.day_of_week,
+              'start_time', s.start_time::text,
+              'end_time', s.end_time::text,
+              'room', s.room,
+              'is_active', s.is_active
+            )
+            ORDER BY s.day_of_week, s.start_time
+          )
+          FROM public.class_schedule s
+          WHERE s.class_id = c.id
+        ),
+        '[]'::json
+      ) AS schedules
+    FROM public.trainers t
+    LEFT JOIN public.classes c
+      ON c.trainer_id = t.id
+    WHERE t.id = ${trainerId}
+      AND t.gym_id = ${session.gymId}
+    ORDER BY c.name, c.id
+  `;
+
+  if (!rows.length) {
+    return null;
+  }
+
+  const trainer = rows[0];
+
+  return {
+    trainer: {
+      id: Number(trainer.trainer_id),
+      first_name: String(trainer.first_name),
+      last_name: String(trainer.last_name),
+      is_active: trainer.trainer_is_active === true,
+    },
+    classes: rows
+      .filter((row) => row.class_id != null)
+      .map((row) => ({
+        id: Number(row.class_id),
+        name: String(row.name ?? ""),
+        description: String(row.description ?? ""),
+        category: String(row.category ?? ""),
+        capacity: Number(row.capacity),
+        duration_minutes: Number(row.duration_minutes),
+        difficulty: String(row.difficulty ?? ""),
+        is_active: row.class_is_active === true,
+        schedules: Array.isArray(row.schedules)
+          ? row.schedules.map((schedule) => ({
+              id: Number(schedule.id),
+              day_of_week: Number(schedule.day_of_week),
+              start_time: String(schedule.start_time),
+              end_time: String(schedule.end_time),
+              room: String(schedule.room ?? ""),
+              is_active: schedule.is_active === true,
+            }))
+          : [],
+      })),
+  };
 }
 
 export async function getTrainerMembers(_userId: number) {
