@@ -34,35 +34,6 @@ interface SaaSCheckoutResult {
 }
 
 // ======================================================
-// Restrict order creation to Neon DEV
-// ======================================================
-
-function assertDevelopmentDatabase(): void {
-  let databaseUrl: URL;
-
-  try {
-    databaseUrl = new URL(
-      process.env.DATABASE_URL ?? ""
-    );
-  } catch {
-    throw new SaaSMercadoPagoError(
-      "SAAS_INVALID_DATABASE",
-      "La conexión a la base de datos no es válida."
-    );
-  }
-
-  if (
-    databaseUrl.hostname !==
-    "ep-cold-night-ahc1wyc1-pooler.c-3.us-east-1.aws.neon.tech"
-  ) {
-    throw new SaaSMercadoPagoError(
-      "SAAS_DATABASE_NOT_DEV",
-      "La creación de órdenes está restringida a DEV."
-    );
-  }
-}
-
-// ======================================================
 // Create or reuse a SaaS order
 // ======================================================
 
@@ -77,8 +48,6 @@ export async function createSaaSMercadoPagoOrder(
       "Los pagos mediante Orders no están habilitados."
     );
   }
-
-  assertDevelopmentDatabase();
 
   if (
     ![invoiceId, gymId, userId].every(
@@ -120,7 +89,7 @@ export async function createSaaSMercadoPagoOrder(
     String(order.mp_seller_id) !== config.sellerId ||
     String(order.mp_application_id) !==
       config.applicationId ||
-    order.is_test !== true ||
+    order.is_test !== config.isTest ||
     order.currency !== "ARS"
   ) {
     throw new SaaSMercadoPagoError(
@@ -161,11 +130,12 @@ export async function createSaaSMercadoPagoOrder(
     const checkoutUrl = order.checkout_url;
 
     if (
-      !isValidSaaSMPOrderId(mpOrderId) ||
+      !isValidSaaSMPOrderId(mpOrderId, config.isTest) ||
       typeof checkoutUrl !== "string" ||
       !isValidSaaSCheckoutUrl(
         checkoutUrl,
-        mpOrderId
+        mpOrderId,
+        config.isTest
       )
     ) {
       throw new SaaSMercadoPagoError(
@@ -448,7 +418,8 @@ export async function createSaaSMercadoPagoOrder(
       typeof checkoutUrl !== "string" ||
       !isValidSaaSCheckoutUrl(
         checkoutUrl,
-        mpOrderId
+        mpOrderId,
+        config.isTest
       )
     ) {
       throw new SaaSMercadoPagoError(

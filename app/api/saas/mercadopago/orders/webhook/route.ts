@@ -1,3 +1,4 @@
+
 import {
   NextRequest,
   NextResponse,
@@ -80,7 +81,7 @@ async function readWebhookBody(
   ) {
     throw new SaaSMercadoPagoError(
       "SAAS_MP_WEBHOOK_BODY_TOO_LARGE",
-      "El cuerpo de la notificación excede el lÃmite."
+      "El cuerpo de la notificación excede el límite."
     );
   }
 
@@ -113,7 +114,7 @@ async function readWebhookBody(
 
         throw new SaaSMercadoPagoError(
           "SAAS_MP_WEBHOOK_BODY_TOO_LARGE",
-          "El cuerpo de la notificación excede el lÃmite."
+          "El cuerpo de la notificación excede el límite."
         );
       }
 
@@ -160,7 +161,7 @@ export async function POST(
     }
 
     // ==================================================
-    // Validate DEV configuration
+    // Validate authorized environment configuration
     // ==================================================
 
     const config = getSaaSMercadoPagoConfig();
@@ -199,7 +200,10 @@ export async function POST(
       rawOrderId.toUpperCase();
 
     if (
-      !isValidSaaSMPOrderId(mpOrderId)
+      !isValidSaaSMPOrderId(
+        mpOrderId,
+        config.isTest
+      )
     ) {
       return respond(400, {
         ok: false,
@@ -285,10 +289,12 @@ export async function POST(
     }
 
     // ==================================================
-    // Reject explicit production notifications
+    // Validate notification environment
+    // DEV requires live_mode=false.
+    // PROD requires live_mode=true.
     // ==================================================
 
-    if (body.live_mode !== false) {
+    if (body.live_mode !== !config.isTest) {
       return respond(403, {
         ok: false,
         error: "invalid_notification_mode",
@@ -329,7 +335,9 @@ export async function POST(
       }
     );
 
-    // An early notification can arrive before the remote identity is saved.
+    // An early notification can arrive before
+    // the remote identity is saved.
+
     if (result.status === "not_found") {
       return respond(503, {
         ok: false,

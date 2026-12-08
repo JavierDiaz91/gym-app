@@ -17,6 +17,8 @@ import {
 
 import {
   registerSaaSMPIncident,
+  normalizeSaaSMPIncidentAccountId,
+  type SaaSMPIncidentInput,
   type SaaSMPIncidentType,
 } from "./incidents";
 
@@ -35,35 +37,6 @@ export interface SaaSOrderSettlementResult {
   localOrderId?: string;
   paymentId?: string;
   errorCode?: string;
-}
-
-// ======================================================
-// Restrict settlement to DEV
-// ======================================================
-
-function assertDevelopmentDatabase(): void {
-  let hostname: string;
-
-  try {
-    hostname = new URL(
-      process.env.DATABASE_URL ?? ""
-    ).hostname;
-  } catch {
-    throw new SaaSMercadoPagoError(
-      "SAAS_MP_INVALID_DATABASE",
-      "La conexión a la base de datos no es válida."
-    );
-  }
-
-  if (
-    hostname !==
-    "ep-cold-night-ahc1wyc1-pooler.c-3.us-east-1.aws.neon.tech"
-  ) {
-    throw new SaaSMercadoPagoError(
-      "SAAS_MP_DATABASE_NOT_ALLOWED",
-      "La acreditación está restringida a DEV."
-    );
-  }
 }
 
 // ======================================================
@@ -100,16 +73,14 @@ function isValidPaymentId(
 export async function settleSaaSMercadoPagoOrder(
   mpOrderId: string
 ): Promise<SaaSOrderSettlementResult> {
-  assertDevelopmentDatabase();
+  const config = getSaaSMercadoPagoConfig();
 
-  if (!isValidSaaSMPOrderId(mpOrderId)) {
+  if (!isValidSaaSMPOrderId(mpOrderId, config.isTest)) {
     throw new SaaSMercadoPagoError(
       "SAAS_MP_INVALID_ORDER_ID",
       "El identificador de Mercado Pago no es válido."
     );
   }
-
-  const config = getSaaSMercadoPagoConfig();
 
   // ====================================================
   // Retrieve local order and invoice
@@ -173,7 +144,8 @@ export async function settleSaaSMercadoPagoOrder(
   async function requireReview(
     type: SaaSMPIncidentType,
     errorCode: string,
-    mpPaymentId?: string
+    mpPaymentId?: string,
+    evidence?: Pick<SaaSMPIncidentInput, "mpSellerId" | "mpApplicationId">
   ): Promise<SaaSOrderSettlementResult> {
     await registerSaaSMPIncident({
       type,
@@ -186,6 +158,7 @@ export async function settleSaaSMercadoPagoOrder(
       amount,
       errorCode,
       source: "settlement",
+      ...evidence,
     });
 
     // Preserve processed orders.
@@ -208,6 +181,10 @@ export async function settleSaaSMercadoPagoOrder(
       WHERE o.id = ${localOrderId}::uuid
         AND o.invoice_id = i.id
         AND o.gym_id = i.gym_id
+        AND o.mp_order_id = ${mpOrderId}
+        AND o.is_test = ${config.isTest}::boolean
+        AND o.mp_seller_id = ${config.sellerId}
+        AND o.mp_application_id = ${config.applicationId}
         AND o.payment_id IS NULL
         AND o.status IN (
           'created',
@@ -232,7 +209,7 @@ export async function settleSaaSMercadoPagoOrder(
   // ====================================================
 
   if (
-    order.is_test !== true ||
+    order.is_test !== config.isTest ||
     String(order.mp_seller_id) !== config.sellerId ||
     String(order.mp_application_id) !==
       config.applicationId ||
@@ -240,7 +217,7 @@ export async function settleSaaSMercadoPagoOrder(
   ) {
     throw new SaaSMercadoPagoError(
       "SAAS_MP_LOCAL_CONTEXT_MISMATCH",
-      "La orden no corresponde al contexto DEV."
+      "La orden no corresponde al ambiente autorizado."
     );
   }
 
@@ -286,7 +263,15 @@ export async function settleSaaSMercadoPagoOrder(
   ) {
     return requireReview(
       "seller_mismatch",
-      "SAAS_MP_REMOTE_SELLER_MISMATCH"
+      "SAAS_MP_REMOTE_SELLER_MISMATCH",
+      undefined,
+      {
+        mpSellerId: normalizeSaaSMPIncidentAccountId(remote.user_id),
+        mpApplicationId: normalizeSaaSMPIncidentAccountId(
+          isJsonObject(remote.integration_data)
+            ? remote.integration_data.application_id : undefined
+        ),
+      }
     );
   }
 
@@ -302,7 +287,15 @@ export async function settleSaaSMercadoPagoOrder(
   ) {
     return requireReview(
       "application_mismatch",
-      "SAAS_MP_REMOTE_APPLICATION_MISMATCH"
+      "SAAS_MP_REMOTE_APPLICATION_MISMATCH",
+      undefined,
+      {
+        mpSellerId: normalizeSaaSMPIncidentAccountId(remote.user_id),
+        mpApplicationId: normalizeSaaSMPIncidentAccountId(
+          isJsonObject(remote.integration_data)
+            ? remote.integration_data.application_id : undefined
+        ),
+      }
     );
   }
 

@@ -4,6 +4,11 @@ import { SaaSCheckoutButton } from "./SaaSCheckoutButton";
 import { redirect } from "next/navigation";
 import { getSession } from "@/app/actions";
 import { sql } from "@/lib/db";
+import {
+  getSaaSMercadoPagoConfig,
+  isSaaSOrdersEnabled,
+  SaaSMercadoPagoError,
+} from "@/lib/saas-mercadopago/config";
 
 
 const money = (v: unknown) => Number(v).toLocaleString("es-AR", { style: "currency", currency: "ARS" });
@@ -179,11 +184,26 @@ export async function SubscriptionView({
     : [];
 
   const [bank] = await sql`SELECT bank_name,bank_account_holder,bank_cbu,bank_alias,mp_payments_enabled,bank_transfers_enabled FROM public.saas_settings WHERE id=1`;
-  const ordersEnabled = process.env.KIVRA_SAAS_ORDERS_ENABLED === "true";
-  const mpEnabled = bank?.mp_payments_enabled === true &&
-    (ordersEnabled
-      ? process.env.KIVRA_SAAS_ORDERS_TEST_MODE === "true"
-      : process.env.KIVRA_SAAS_TEST_CHECKOUT_ENABLED === "true");
+  const ordersEnabled = isSaaSOrdersEnabled();
+  let ordersConfigValid = false;
+
+  if (ordersEnabled && bank?.mp_payments_enabled === true) {
+    try {
+      getSaaSMercadoPagoConfig();
+      ordersConfigValid = true;
+    } catch (error) {
+      console.warn("[SAAS MP UI] Configuration rejected", {
+        code: error instanceof SaaSMercadoPagoError
+          ? error.code
+          : "SAAS_MP_INVALID_CONFIGURATION",
+      });
+    }
+  }
+
+  const mpEnabled =
+  bank?.mp_payments_enabled === true &&
+  ordersEnabled &&
+  ordersConfigValid;
   const bankEnabled = bank?.bank_transfers_enabled === true && Boolean(bank.bank_account_holder && (bank.bank_cbu || bank.bank_alias));
   const open = invoices.filter(i => ["pending", "overdue"].includes(i.status));
   const total = open.reduce((sum, i) => sum + Number(i.amount), 0);
