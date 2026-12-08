@@ -420,13 +420,13 @@ export async function settleSaaSMercadoPagoOrder(
   }
 
   // ====================================================
-  // Validate individual payment transaction
+  // Validate payment history and select the accredited transaction
   // ====================================================
 
   if (
     !isJsonObject(remote.transactions) ||
     !Array.isArray(remote.transactions.payments) ||
-    remote.transactions.payments.length !== 1
+    remote.transactions.payments.length === 0
   ) {
     return requireReview(
       "unexpected_payment",
@@ -434,23 +434,51 @@ export async function settleSaaSMercadoPagoOrder(
     );
   }
 
-  const payment = remote.transactions.payments[0];
+  let payment: Record<string, unknown> | undefined;
 
-  if (!isJsonObject(payment)) {
-    return requireReview(
-      "unexpected_payment",
-      "SAAS_MP_INVALID_PAYMENT_OBJECT"
-    );
+  for (const attempt of remote.transactions.payments) {
+    if (!isJsonObject(attempt)) {
+      return requireReview(
+        "unexpected_payment",
+        "SAAS_MP_INVALID_PAYMENT_OBJECT"
+      );
+    }
+
+    if (attempt.status === "refunded" ||
+        attempt.status_detail === "refunded" ||
+        attempt.status_detail === "partially_refunded") {
+      return requireReview("refund_detected", "SAAS_MP_REFUND_DETECTED");
+    }
+
+    if (attempt.status === "charged_back" ||
+        attempt.status_detail === "charged_back") {
+      return requireReview("chargeback_detected", "SAAS_MP_CHARGEBACK_DETECTED");
+    }
+
+    if (attempt.status === "processed" &&
+        attempt.status_detail === "accredited") {
+      if (payment !== undefined) {
+        return requireReview(
+          "unexpected_payment",
+          "SAAS_MP_INVALID_PAYMENT_TRANSACTIONS"
+        );
+      }
+      payment = attempt;
+      continue;
+    }
+
+    // Match the checkout retry policy: only failed, unpaid attempts.
+    if (attempt.status !== "failed" ||
+        (attempt.paid_amount != null &&
+         toSaaSAmountCents(attempt.paid_amount) !== 0)) {
+      return requireReview(
+        "unexpected_payment",
+        "SAAS_MP_INVALID_PAYMENT_TRANSACTIONS"
+      );
+    }
   }
 
-  // ====================================================
-  // Validate transaction status
-  // ====================================================
-
-  if (
-    payment.status !== "processed" ||
-    payment.status_detail !== "accredited"
-  ) {
+  if (!payment) {
     return requireReview(
       "unexpected_payment",
       "SAAS_MP_PAYMENT_NOT_ACCREDITED"
