@@ -1,4 +1,3 @@
-
 import React from "react";
 import MemberSidebar from "@/components/member/sidebar";
 import { getSession } from "@/app/actions";
@@ -65,7 +64,7 @@ export default async function MemberLayout({
       AND p.includes_classes = true
       AND sub.status IN ('active', 'scheduled')
       AND sub.payment_status = 'paid'
-      AND sub.end_date > CURRENT_DATE
+      AND sub.end_date > public.kivra_today()
     LIMIT 1
   `;
 

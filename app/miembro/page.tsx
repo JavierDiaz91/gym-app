@@ -1,5 +1,8 @@
 import { FirstMembership } from "@/components/member/first-membership";
-import { getSession } from "@/app/actions";
+import {
+  getSession,
+  getMemberPaymentAvailabilityAction,
+} from "@/app/actions";
 import { redirect } from "next/navigation";
 import { sql } from "@/lib/db";
 import Link from "next/link";
@@ -19,6 +22,7 @@ import {
   Check,
   Lock
 } from "lucide-react";
+import { MemberCredential } from "@/components/member/member-credential";
 
 export const dynamic = "force-dynamic";
 export const revalidate = 0;
@@ -34,6 +38,10 @@ interface MemberDashboardData {
   member_status: string | null;
   plan_name: string | null;
   routine_id: number | null;
+  expired_plan_name: string | null;
+  expired_end_date: string | null;
+  remaining_days: number | null;
+  total_days: number | null;
 }
 
 interface RoutineData {
@@ -66,15 +74,26 @@ export default async function MiembroDashboardPage({ searchParams }: PageProps) 
     LIMIT 1
   `.catch((error) => { console.error("First membership lookup failed", error); return []; });
   if (firstMembership[0]) {
-    return <FirstMembership name={String(firstMembership[0].first_name)} gymName={String(firstMembership[0].gym_name)} dashboard trainingEnabled={trainingEnabled} directCheckout={process.env.KIVRA_MEMBER_DIRECT_CHECKOUT_ENABLED === "true"} />;
-  }
+    const directCheckoutEnabled =
+  process.env.KIVRA_MEMBER_DIRECT_CHECKOUT_ENABLED === "true";
 
+const paymentAvailable = directCheckoutEnabled
+  ? (await getMemberPaymentAvailabilityAction()).available
+  : false;
 
-
-
+return (
+  <FirstMembership
+    name={String(firstMembership[0].first_name)}
+    gymName={String(firstMembership[0].gym_name)}
+    dashboard
+    trainingEnabled={trainingEnabled}
+    directCheckout={directCheckoutEnabled}
+    paymentAvailable={paymentAvailable}
+  />
+  );
+}
   // El estado de pagos se sincroniza exclusivamente por webhook de Mercado Pago.
   await searchParams;
-
 
   let memberData: MemberDashboardData | null = null;
   let assignedRoutines: RoutineData[] = [];
@@ -91,22 +110,35 @@ export default async function MiembroDashboardPage({ searchParams }: PageProps) 
         m.routine_id,
         s.start_date,
         s.end_date,
+        (s.end_date::date - public.kivra_today()) AS remaining_days,
+        (s.end_date::date - s.start_date::date) AS total_days,
         s.status AS sub_status,
         s.payment_status,
-        mp.name AS plan_name
+        mp.name AS plan_name,
+        previous.plan_name AS expired_plan_name,
+        previous.end_date AS expired_end_date
       FROM members m
       LEFT JOIN LATERAL (
         SELECT sub.start_date, sub.end_date, sub.status, sub.payment_status, sub.plan_id
         FROM subscriptions sub
         WHERE sub.member_id = m.id
           AND sub.status IN ('active', 'scheduled')
-          AND sub.start_date <= CURRENT_DATE
-          AND sub.end_date > CURRENT_DATE
+          AND sub.start_date <= public.kivra_today()
+          AND sub.end_date > public.kivra_today()
         ORDER BY CASE WHEN sub.payment_status = 'paid' THEN 0 ELSE 1 END,
                  sub.start_date DESC, sub.id DESC
         LIMIT 1
       ) s ON TRUE
       LEFT JOIN membership_plans mp ON s.plan_id = mp.id AND mp.gym_id = m.gym_id
+      LEFT JOIN LATERAL (
+        SELECT p.name AS plan_name, sub.end_date
+        FROM subscriptions sub
+        JOIN membership_plans p ON p.id = sub.plan_id AND p.gym_id = m.gym_id
+        WHERE sub.member_id = m.id AND sub.payment_status = 'paid'
+          AND sub.status IN ('active', 'scheduled', 'expired')
+          AND sub.end_date <= public.kivra_today()
+        ORDER BY sub.end_date DESC, sub.id DESC LIMIT 1
+      ) previous ON s.plan_id IS NULL
       WHERE m.user_id = ${userId}
         AND m.gym_id = ${session.gymId}
       LIMIT 1
@@ -144,7 +176,10 @@ export default async function MiembroDashboardPage({ searchParams }: PageProps) 
           SELECT DISTINCT routine_id 
           FROM workout_logs 
           WHERE member_id = ${memberData.id} 
-            AND completed_at::date = CURRENT_DATE
+            AND (
+  completed_at AT TIME ZONE 'UTC'
+    AT TIME ZONE 'America/Argentina/Buenos_Aires'
+)::date = public.kivra_today()
         `.catch((err) => {
           console.error("Error al consultar logs:", err);
           return [];
@@ -193,25 +228,22 @@ export default async function MiembroDashboardPage({ searchParams }: PageProps) 
     (memberData as any)?.member_status === "suspended" ||
     (memberData as any)?.member_status === "inactive";
   
-  let daysRemaining = 0;
-  let isExpired = true;
-
-  if (memberData?.end_date) {
-    const today = new Date();
-    const endDate = new Date(memberData.end_date);
-    today.setHours(0, 0, 0, 0);
-    endDate.setHours(0, 0, 0, 0);
-    
-    const diffTime = endDate.getTime() - today.getTime();
-    daysRemaining = Math.max(0, Math.ceil(diffTime / (1000 * 60 * 60 * 24)));
-    isExpired = endDate <= today;
-  }
-
-  const totalDays = memberData?.start_date && memberData?.end_date ? Math.max(1, Math.round((new Date(memberData.end_date).getTime() - new Date(memberData.start_date).getTime()) / 86400000)) : 1;
+  const daysRemaining = Math.max(0, Number(memberData?.remaining_days ?? 0));
+  const isExpired = !memberData?.end_date || daysRemaining <= 0;
+  const totalDays = Math.max(1, Number(memberData?.total_days ?? 1));
   const remainingPercent = Math.max(0, Math.min(100, daysRemaining / totalDays * 100));
 
   // La suscripción está totalmente activa sólo si no está vencida Y su estado no es suspended/inactive
   const isFullyActive = !isExpired && !isSuspended && ["active", "scheduled"].includes(memberData?.sub_status || "") && memberData?.payment_status === "paid";
+
+  const hasExpiredMembership = Boolean(memberData?.expired_end_date);
+  const paymentAvailable = !isFullyActive && !isSuspended && Boolean(memberData)
+    ? (await getMemberPaymentAvailabilityAction()).available
+    : false;
+  const canPayOnline = paymentAvailable && (
+    memberData?.payment_status === "pending" ||
+    process.env.KIVRA_MEMBER_DIRECT_CHECKOUT_ENABLED === "true"
+  );
 
   return (
     <div className="max-w-5xl mx-auto space-y-8 p-6">
@@ -235,7 +267,7 @@ export default async function MiembroDashboardPage({ searchParams }: PageProps) 
               Suscripción
             </span>
             <h3 className="text-xl font-bold text-foreground">
-              {memberData?.plan_name || "Sin Plan Asignado"}
+              {memberData?.plan_name || memberData?.expired_plan_name || "Sin Plan Asignado"}
             </h3>
             <div className="flex flex-wrap">
             {isFullyActive ? (
@@ -252,14 +284,14 @@ export default async function MiembroDashboardPage({ searchParams }: PageProps) 
               </span>
             ) : (
               <span className="inline-flex max-w-full items-center gap-1.5 self-start whitespace-nowrap px-2.5 py-0.5 rounded-full text-xs font-medium bg-amber-500/10 text-amber-600 border border-amber-500/20">
-                <AlertTriangle className="w-3.5 h-3.5" /> Vencida / Sin Plan
+                <AlertTriangle className="w-3.5 h-3.5" /> {hasExpiredMembership ? "Vencida" : "Sin membresía vigente"}
               </span>
             )}
             </div>
             <p className="text-xs text-muted-foreground leading-relaxed">
               {isFullyActive
                 ? "Tenés acceso completo a las instalaciones"
-                : memberData?.payment_status === "pending" ? "Tenés una cuota pendiente. Pagala para activar tu membresía." : "Regularizá tu cuota para recuperar los beneficios de tu membresía"}
+                : isSuspended ? "Consultá con la administración de tu gimnasio." : !canPayOnline ? "Consultá con la administración para regularizar tu membresía." : memberData?.payment_status === "pending" ? "Tenés una cuota pendiente. Pagala para activar tu membresía." : "Elegí un plan para activar tu membresía."}
             </p>
           </div>
 
@@ -292,7 +324,9 @@ export default async function MiembroDashboardPage({ searchParams }: PageProps) 
             <p className="text-xs text-muted-foreground mt-2">
               {memberData?.end_date 
                 ? `Vence el ${new Date(memberData.end_date).toLocaleDateString("es-AR", { timeZone: "UTC" })}`
-                : "Sin fecha registrada"}
+                : memberData?.expired_end_date
+                  ? `Venció el ${new Date(memberData.expired_end_date).toLocaleDateString("es-AR", { timeZone: "UTC" })}`
+                  : "Sin fecha registrada"}
             </p>
           </div>
 
@@ -337,6 +371,14 @@ export default async function MiembroDashboardPage({ searchParams }: PageProps) 
         </div>
 
       </div>
+{/* Credencial personal de ingreso */}
+{memberData && (
+  <MemberCredential
+    gymId={Number(session.gymId)}
+    memberId={Number(memberData.id)}
+    memberName={`${memberData.first_name} ${memberData.last_name}`}
+  />
+)}
 
       {/* Tarjeta de Rutinas Asignadas */}
       {trainingEnabled && (
@@ -363,7 +405,7 @@ export default async function MiembroDashboardPage({ searchParams }: PageProps) 
               <div className="min-w-0 space-y-1 text-left">
                 <h4 className="text-sm font-bold leading-snug text-foreground">Acceso bloqueado a las rutinas</h4>
                 <p className="text-xs leading-relaxed text-muted-foreground">
-                  Aboná tu cuota para reactivar tu membresía y visualizar los planes de entrenamiento.
+                  {canPayOnline ? "Regularizá tu membresía para visualizar los planes de entrenamiento." : "Consultá con la administración de tu gimnasio para recuperar el acceso a tus rutinas."}
                 </p>
               </div>
             </div>
@@ -371,7 +413,7 @@ export default async function MiembroDashboardPage({ searchParams }: PageProps) 
               href="/miembro/membresia"
               className="inline-flex w-full shrink-0 items-center justify-center rounded-lg bg-red-600 px-4 py-2.5 text-xs font-semibold text-white shadow-sm transition-colors hover:bg-red-700 sm:w-auto whitespace-nowrap"
             >
-              Pagar Cuota
+              {canPayOnline ? (hasExpiredMembership ? "Renovar membresía" : "Pagar Cuota") : "Consultar membresía"}
             </Link>
           </div>
         ) : assignedPlans.length > 0 || assignedRoutines.length > 0 ? (

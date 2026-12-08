@@ -99,17 +99,20 @@ export async function updateGymPlan(
       weekly_class_limit = CASE WHEN ${data.includesClasses ?? null}::boolean = false THEN NULL WHEN ${data.weeklyClassLimit ?? null}::integer = 0 THEN NULL ELSE COALESCE(${data.weeklyClassLimit ?? null}::integer, weekly_class_limit) END,
       updated_at = NOW()
     WHERE id = ${id}
-      AND gym_id = ${gymId}
-      AND (
-        COALESCE(access_mode, 'monthly') NOT IN ('entry_pack', 'fixed_days')
-        OR (
-          is_active = false
-          AND NOT EXISTS (
-            SELECT 1 FROM subscriptions AS sub WHERE sub.plan_id = membership_plans.id
-          )
-        )
+  AND gym_id = ${gymId}
+  AND (
+    COALESCE(access_mode, 'monthly') NOT IN ('entry_pack', 'fixed_days')
+    OR (
+      is_active = false
+      AND ${data.isActive === true}::boolean = false
+      AND NOT EXISTS (
+        SELECT 1
+        FROM subscriptions AS sub
+        WHERE sub.plan_id = membership_plans.id
       )
-    RETURNING *
+    )
+  )
+RETURNING *
   `;
   return updated;
 }

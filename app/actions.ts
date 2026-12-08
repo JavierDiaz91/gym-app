@@ -1,8 +1,15 @@
 "use server";
 
+import {
+  getMercadoPagoOAuthConfig,
+  isValidMercadoPagoAuthorizationUrl,
+  MP_OAUTH_COOKIE_NAME,
+  MP_OAUTH_COOKIE_MAX_AGE,
+} from "@/lib/mercadopago-oauth-config";
+
 import { sql } from "@/lib/db";
 import { revalidateTag, revalidatePath } from "next/cache";
-import { cookies } from "next/headers";
+import { cookies, headers } from "next/headers";
 import bcrypt from "bcryptjs";
 import { auditSecurity } from "@/lib/security-audit";
 import { verifySecondFactor } from "@/lib/superadmin-totp-store";
@@ -15,8 +22,7 @@ import { AttendanceStat } from "./types/attendance";
 import { TrainerMember } from "./types/trainer";
 import { MemberRoutine } from "@/app/types/routine";
 import { createSessionToken, sessionCookieOptions, verifySessionToken } from "@/lib/session";
-
-
+import { parseMemberQr } from "@/lib/member-qr";
 
 // INTERFACES LOCALES
 interface RoutineExercise {
@@ -366,7 +372,7 @@ await releaseLoginAttempt(
 
 
 export async function logoutUser() {
-  const cookieStore = await cookies(); 
+  const cookieStore = await cookies();
   cookieStore.delete("session");
   return { success: true };
 }
@@ -477,7 +483,7 @@ export async function getMembers(query: string = ""): Promise<Member[]> {
     const searchTerm = `%${query.trim()}%`;
 
     const members = await sql`
-      SELECT 
+      SELECT
         m.*,
         mp.name AS plan_name,
         s.status AS subscription_status,
@@ -488,8 +494,8 @@ export async function getMembers(query: string = ""): Promise<Member[]> {
         SELECT sub.plan_id, sub.status, sub.payment_status, sub.start_date, sub.end_date
         FROM subscriptions sub
         WHERE sub.member_id = m.id
-          AND sub.start_date <= CURRENT_DATE
-          AND sub.end_date > CURRENT_DATE
+          AND sub.start_date <= public.kivra_today()
+AND sub.end_date > public.kivra_today()
           AND sub.status IN ('active', 'scheduled')
         ORDER BY CASE WHEN sub.payment_status = 'paid' THEN 0 ELSE 1 END,
                  sub.start_date DESC, sub.id DESC
@@ -499,9 +505,9 @@ export async function getMembers(query: string = ""): Promise<Member[]> {
         ON s.plan_id = mp.id AND mp.gym_id = m.gym_id
       WHERE m.gym_id = ${session.gymId}
         AND (
-          ${query === ''} OR 
-          m.first_name ILIKE ${searchTerm} OR 
-          m.last_name ILIKE ${searchTerm} OR 
+          ${query === ''} OR
+          m.first_name ILIKE ${searchTerm} OR
+          m.last_name ILIKE ${searchTerm} OR
           m.email ILIKE ${searchTerm}
         )
       ORDER BY m.created_at DESC
@@ -520,7 +526,7 @@ export async function getMemberById(id: number): Promise<Member | null> {
     await requireModuleAccess(session, "members");
 
     const members = await sql`
-      SELECT 
+      SELECT
         m.*,
         mp.name AS plan_name,
         s.status AS subscription_status,
@@ -532,8 +538,8 @@ export async function getMemberById(id: number): Promise<Member | null> {
         SELECT sub.plan_id, sub.status, sub.payment_status, sub.start_date, sub.end_date
         FROM subscriptions sub
         WHERE sub.member_id = m.id
-          AND sub.start_date <= CURRENT_DATE
-          AND sub.end_date > CURRENT_DATE
+          AND sub.start_date <= public.kivra_today()
+          AND sub.end_date > public.kivra_today()
           AND sub.status IN ('active', 'scheduled')
         ORDER BY CASE WHEN sub.payment_status = 'paid' THEN 0 ELSE 1 END,
                  sub.start_date DESC, sub.id DESC
@@ -624,10 +630,10 @@ export async function updateMember(id: number, formData: FormData) {
 
     // 2. Actualizar únicamente dentro del gimnasio autenticado
     const [updatedMember] = await sql`
-      UPDATE members 
-      SET first_name = ${firstName}, 
-          last_name = ${lastName}, 
-          email = ${email}, 
+      UPDATE members
+      SET first_name = ${firstName},
+          last_name = ${lastName},
+          email = ${email},
           phone = ${phone || null},
           status = ${status || "active"}
       WHERE id = ${id}
@@ -642,7 +648,7 @@ export async function updateMember(id: number, formData: FormData) {
     // 3. Sincronizar email en 'users' si el socio ya tiene credenciales creadas
     if (updatedMember?.user_id) {
       await sql`
-        UPDATE users 
+        UPDATE users
         SET email = ${email}, updated_at = NOW()
         WHERE id = ${updatedMember.user_id}
           AND gym_id = ${session.gymId}
@@ -703,7 +709,7 @@ export async function getMembershipPlans() {
     const session = await requireTenantSession();
 
     const plans = await sql`
-      SELECT * FROM membership_plans 
+      SELECT * FROM membership_plans
       WHERE is_active = true
         AND gym_id = ${session.gymId}
       ORDER BY price ASC
@@ -873,8 +879,8 @@ export async function assignMemberToTrainer(email: string, _sessionUserId: numbe
 
     // 2. Buscamos el usuario por email Y validamos que sea de su mismo gym
     const userResult = await sql`
-      SELECT id FROM users 
-      WHERE LOWER(email) = ${cleanEmail} 
+      SELECT id FROM users
+      WHERE LOWER(email) = ${cleanEmail}
         AND gym_id = ${trainerGymId} AND role = 'member'
       LIMIT 1
     `;
@@ -900,7 +906,7 @@ export async function assignMemberToTrainer(email: string, _sessionUserId: numbe
       // Si ya existe en 'members', actualizamos el trainer_id
       await sql`
         UPDATE members
-        SET 
+        SET
           trainer_id = ${trainerId},
           routine_id = NULL
         WHERE user_id = ${userId} AND gym_id = ${session.gymId}
@@ -978,7 +984,7 @@ export async function recordAttendance(memberId: number) {
     `;
     if (!member) return { error: "Miembro no encontrado" };
 
-    const result = await processCheckInAction(String(memberId));
+    const result = await processCheckInAction(`MEMBER_ID:${memberId}`);
     if (!result || result.success !== true) {
       return { error: result?.message || "Acceso no permitido" };
     }
@@ -999,12 +1005,15 @@ export async function getAttendanceStats(): Promise<AttendanceStat[]> {
       SELECT
         COUNT(*) AS total_visits,
         COUNT(DISTINCT a.member_id) AS unique_members,
-        DATE(a.check_in) AS date
+        (
+          a.check_in AT TIME ZONE 'UTC'
+          AT TIME ZONE 'America/Argentina/Buenos_Aires'
+        )::date AS date
       FROM attendance a
       JOIN members m ON a.member_id = m.id
-      WHERE a.check_in >= NOW() - INTERVAL '30 days'
+      WHERE a.check_in >= (NOW() AT TIME ZONE 'UTC') - INTERVAL '30 days'
         AND m.gym_id = ${session.gymId}
-      GROUP BY DATE(a.check_in)
+      GROUP BY 3
       ORDER BY date DESC
     `;
 
@@ -1041,14 +1050,26 @@ export async function getDashboardStats() {
           SELECT COUNT(*) AS count
           FROM attendance a
           JOIN members m ON a.member_id = m.id
-          WHERE DATE(a.check_in) = CURRENT_DATE
+          WHERE (
+            a.check_in AT TIME ZONE 'UTC'
+            AT TIME ZONE 'America/Argentina/Buenos_Aires'
+          )::date = (
+            NOW() AT TIME ZONE 'America/Argentina/Buenos_Aires'
+          )::date
             AND m.gym_id = ${session.gymId}
         `,
         sql`
           SELECT COALESCE(SUM(p.amount), 0) AS total
           FROM payments p
           JOIN members m ON p.member_id = m.id
-          WHERE DATE(p.payment_date) >= DATE_TRUNC('month', CURRENT_DATE)
+          WHERE DATE_TRUNC(
+            'month',
+            p.payment_date AT TIME ZONE 'UTC'
+            AT TIME ZONE 'America/Argentina/Buenos_Aires'
+          ) = DATE_TRUNC(
+            'month',
+            NOW() AT TIME ZONE 'America/Argentina/Buenos_Aires'
+          )
             AND m.gym_id = ${session.gymId}
         `,
       ]);
@@ -1069,7 +1090,6 @@ export async function getDashboardStats() {
     };
   }
 }
-
 // ==================== TRAINER---RUTINAS (ÚNICA Y CORREGIDA) ====================
 
 // 2. GUARDAR O ACTUALIZAR RUTINA
@@ -1099,7 +1119,7 @@ export async function saveOrUpdateRoutine(
     if (routineId) {
       // MODO EDICIÓN
       const updateResult = await sql`
-        UPDATE routines 
+        UPDATE routines
         SET title = ${title}, notes = ${notes}
         WHERE id = ${Number(routineId)} AND trainer_id = ${realTrainerId}
         RETURNING id;
@@ -1145,8 +1165,8 @@ export async function getTrainerRoutines(_userId: number) {
 
     // Traemos las rutinas asignadas a ese trainer_id que no estén archivadas
     const routines = await sql`
-      SELECT id, title, notes 
-      FROM routines 
+      SELECT id, title, notes
+      FROM routines
       WHERE trainer_id = ${realTrainerId}
         AND (is_archived IS FALSE OR is_archived IS NULL)
       ORDER BY id DESC
@@ -1177,7 +1197,7 @@ export async function getTrainerMembers(_userId: number) {
     const trainerId = trainerRes[0].id;
 
     const res = await sql`
-      SELECT 
+      SELECT
         m.id,
         m.first_name,
         m.last_name,
@@ -1186,10 +1206,10 @@ export async function getTrainerMembers(_userId: number) {
         m.routine_id,
         r.title AS routine_name,
         (
-          SELECT wl.completed_at 
-          FROM workout_logs wl 
-          WHERE wl.member_id = m.id 
-          ORDER BY wl.completed_at DESC 
+          SELECT wl.completed_at
+          FROM workout_logs wl
+          WHERE wl.member_id = m.id
+          ORDER BY wl.completed_at DESC
           LIMIT 1
         ) AS last_workout_at,
         COALESCE(
@@ -1483,9 +1503,14 @@ export async function logWorkout(routineId: number, details: any) {
     }
 
     await sql`
-      INSERT INTO workout_logs (member_id, routine_id, completed_at, details)
-      VALUES (${memberId}, ${Number(routineId)}, NOW(), ${JSON.stringify(details)})
-    `;
+  INSERT INTO workout_logs (member_id, routine_id, completed_at, details)
+  VALUES (
+    ${memberId},
+    ${Number(routineId)},
+    NOW() AT TIME ZONE 'UTC',
+    ${JSON.stringify(details)}
+  )
+`;
 
     revalidatePath("/miembro");
     revalidatePath("/miembro/rutina");
@@ -1551,13 +1576,16 @@ export async function getMemberRoutinesWithStatus(_userId: number) {
     if (!routines.length) return [];
 
     const todayLog = await sql`
-      SELECT id
-      FROM workout_logs
-      WHERE member_id = ${member.id}
-        AND routine_id = ${member.routine_id}
-        AND completed_at >= CURRENT_DATE
-      LIMIT 1
-    `;
+  SELECT id
+  FROM workout_logs
+  WHERE member_id = ${member.id}
+    AND routine_id = ${member.routine_id}
+    AND (
+      completed_at AT TIME ZONE 'UTC'
+        AT TIME ZONE 'America/Argentina/Buenos_Aires'
+    )::date = public.kivra_today()
+  LIMIT 1
+`;
 
     const completedToday = todayLog.length > 0;
 
@@ -1575,7 +1603,7 @@ export async function getMemberRoutinesWithStatus(_userId: number) {
 
 function formatWorkoutTime(dateStringOrObject: string | Date): string {
   if (!dateStringOrObject) return "";
-  
+
   const date = new Date(dateStringOrObject);
 
   // Formateamos usando la zona horaria de Argentina en 24hs
@@ -1844,7 +1872,10 @@ export async function resetTodayWorkout(memberId: number, routineId: number) {
       DELETE FROM workout_logs
       WHERE member_id = ${member.id}
         AND routine_id = ${Number(routineId)}
-        AND DATE(completed_at) = CURRENT_DATE
+        AND (
+  completed_at AT TIME ZONE 'UTC'
+    AT TIME ZONE 'America/Argentina/Buenos_Aires'
+)::date = public.kivra_today()
     `;
 
     revalidatePath("/miembro");
@@ -2156,7 +2187,7 @@ export async function getTrainerMembersAndRoutines(_userId: number) {
 
     // 2. Traer SOLO los miembros asociados a este entrenador
     const membersRes = await sql`
-      SELECT 
+      SELECT
         m.id,
         m.full_name,
         m.gender,
@@ -2186,8 +2217,8 @@ export async function getTrainerMembersAndRoutines(_userId: number) {
 
     // 3. Traer SOLO las rutinas no archivadas de este entrenador
     const routinesRes = await sql`
-      SELECT id, name, description 
-      FROM routines 
+      SELECT id, name, description
+      FROM routines
       WHERE trainer_id = ${trainerId}
         AND (is_archived IS FALSE OR is_archived IS NULL)
       ORDER BY created_at DESC
@@ -2302,6 +2333,8 @@ function apiUrl(path: string) {
 }
 
 async function getApiAuthHeaders() {
+
+
   const cookieStore = await cookies();
   const token = cookieStore.get("session")?.value;
 
@@ -2313,6 +2346,114 @@ async function getApiAuthHeaders() {
     "Content-Type": "application/json",
     Authorization: `Bearer ${token}`,
   };
+}
+
+
+
+export async function connectMercadoPagoAction(): Promise<{
+  success: boolean;
+  authorizationUrl?: string;
+  error?: string;
+}> {
+  try {
+    const session = await requireGymAdminSession();
+
+    await requireModuleAccess(session, "payments");
+
+    const config = getMercadoPagoOAuthConfig();
+
+// Validar el origen desde el que se inicia OAuth.
+const requestHeaders = await headers();
+const requestOrigin = requestHeaders.get("origin");
+
+if (requestOrigin !== config.frontendOrigin) {
+  return {
+    success: false,
+    error: "La vinculación debe iniciarse desde el dominio autorizado de Kivra.",
+  };
+}
+
+    // Generar un secreto aleatorio de 256 bits.
+    const randomBytes = crypto.getRandomValues(
+      new Uint8Array(32)
+    );
+
+    const browserBinding = btoa(
+      String.fromCharCode(...randomBytes)
+    )
+      .replace(/\+/g, "-")
+      .replace(/\//g, "_")
+      .replace(/=+$/g, "");
+
+    // Solicitar autorización al backend OAuth.
+    const response = await fetch(config.connectUrl, {
+      method: "POST",
+      headers: await getApiAuthHeaders(),
+      body: JSON.stringify({
+        browserBinding,
+      }),
+      cache: "no-store",
+      redirect: "error",
+      signal: AbortSignal.timeout(15000),
+    });
+
+    if (!response.ok) {
+      return {
+        success: false,
+        error: "No se pudo iniciar la vinculación con Mercado Pago.",
+      };
+    }
+
+    const result = await response.json();
+
+    if (
+      result?.success !== true ||
+      typeof result.authorizationUrl !== "string"
+    ) {
+      return {
+        success: false,
+        error: "Respuesta de autorización inválida.",
+      };
+    }
+
+    // Validar destino, callback y parámetros PKCE.
+    if (
+      !isValidMercadoPagoAuthorizationUrl(
+        result.authorizationUrl,
+        config.redirectUri
+      )
+    ) {
+      return {
+        success: false,
+        error: "Destino de autorización inválido.",
+      };
+    }
+
+    // Guardar el secreto en una cookie segura.
+    const cookieStore = await cookies();
+
+    cookieStore.set(
+      MP_OAUTH_COOKIE_NAME,
+      browserBinding,
+      {
+        httpOnly: true,
+        secure: true,
+        sameSite: "lax",
+        path: "/",
+        maxAge: MP_OAUTH_COOKIE_MAX_AGE,
+      }
+    );
+
+    return {
+      success: true,
+      authorizationUrl: result.authorizationUrl,
+    };
+  } catch {
+    return {
+      success: false,
+      error: "No se pudo iniciar la vinculación con Mercado Pago.",
+    };
+  }
 }
 
 // app/actions.ts
@@ -2329,9 +2470,9 @@ export async function getGymStatusAction(gymId: number | string) {
     if (!res.ok) return null;
 
     const result = await res.json();
-    
+
     // Si tu API devuelve { data: { status: "suspended" } }, retornamos directamente 'data'
-    return result.data || result; 
+    return result.data || result;
   } catch (error) {
     console.error("Error al obtener estado del gimnasio:", error);
     return null;
@@ -2463,7 +2604,7 @@ export async function processCheckInAction(identifier: string) {
   }
 }
 
-//Gestionar planes 
+//Gestionar planes
 export async function getPlansAction() {
   try {
     const session = await requireTenantSession();
@@ -2488,7 +2629,7 @@ export async function getPlansAction() {
 //Creacion de planes
 export async function createPlanAction(formData: FormData) {
   const session = await getSession();
-  const gymId = session?.gymId; 
+  const gymId = session?.gymId;
 
   const name = formData.get("name") as string;
   const price = formData.get("price");
@@ -2538,6 +2679,7 @@ export async function updatePlanAction(id: number, formData: FormData) {
     const res = await fetch(apiUrl(`/memberships/plans/${id}`), {
       method: "PUT",
       headers: await getApiAuthHeaders(),
+
       body: JSON.stringify({ name, price, durationMonths, description, isActive, includesClasses, weeklyClassLimit }),
     });
     return await res.json();
@@ -2574,8 +2716,8 @@ export async function updateMemberStatusAction(memberId: number, status: string)
     await requireModuleAccess(session, "members");
 
     const result = await sql`
-      UPDATE members 
-      SET status = ${status}, updated_at = NOW() 
+      UPDATE members
+      SET status = ${status}, updated_at = NOW()
       WHERE id = ${memberId}
         AND gym_id = ${session.gymId}
       RETURNING id
@@ -2644,7 +2786,7 @@ export async function updateMemberAction(
 
     const updated = await sql`
       UPDATE members
-      SET 
+      SET
         first_name = ${data.first_name},
         last_name = ${data.last_name},
         email = ${data.email},
@@ -2713,8 +2855,8 @@ export async function registerMemberAction(formData: FormData) {
 
     // 3. BUSCAR si el admin ya le creó un legajo previo en 'members' sin user_id
 const existingMember = await sql`
-  SELECT id FROM members 
-  WHERE LOWER(TRIM(email)) = ${email} 
+  SELECT id FROM members
+  WHERE LOWER(TRIM(email)) = ${email}
     AND gym_id = ${gymId}
   ORDER BY created_at ASC
   LIMIT 1
@@ -2723,8 +2865,8 @@ const existingMember = await sql`
 if (existingMember.length > 0) {
   // ---- CASO A: VINCULAR FICHA EXISTENTE
   await sql`
-    UPDATE members 
-    SET 
+    UPDATE members
+    SET
       user_id = ${newUser.id},
       phone = COALESCE(NULLIF(${phone}, ''), phone),
       updated_at = NOW()
@@ -2763,17 +2905,38 @@ export async function registerAttendanceAction(
       };
     }
 
-    const cleanInput = memberIdentifier?.trim();
+    let cleanInput = memberIdentifier?.trim();
 
-    if (!cleanInput) {
-      return {
-        success: false,
-        error: "Ingresá un ID, email o nombre del socio",
-      };
-    }
+if (!cleanInput) {
+  return {
+    success: false,
+    error: "Ingresá un ID, email, nombre o credencial QR del socio",
+  };
+}
 
-    const isNumber = /^\d+$/.test(cleanInput);
-    const searchTerm = `%${cleanInput.toLowerCase()}%`;
+// Validar credencial QR de Kivra.
+if (cleanInput.startsWith("KIVRA:")) {
+  const credential = parseMemberQr(cleanInput);
+
+  if (!credential) {
+    return {
+      success: false,
+      error: "Código QR de Kivra inválido",
+    };
+  }
+
+  if (credential.gymId !== Number(gymId)) {
+    return {
+      success: false,
+      error: "La credencial pertenece a otro gimnasio",
+    };
+  }
+
+  cleanInput = String(credential.memberId);
+}
+
+const isNumber = /^\d+$/.test(cleanInput);
+const searchTerm = `%${cleanInput.toLowerCase()}%`;
 
     // 1. Buscar al socio dentro del gimnasio.
     // No registrar asistencia directamente en esta función.
@@ -2824,8 +2987,8 @@ export async function registerAttendanceAction(
     // La API valida membresía, pago, vencimiento,
     // estado del socio, cupos y escaneos duplicados.
     const response = await processCheckInAction(
-      String(member.id)
-    );
+  `MEMBER_ID:${member.id}`
+);
 
     if (!response || typeof response.success !== "boolean") {
       return {
@@ -2851,12 +3014,12 @@ export async function registerAttendanceAction(
         name:
           response.member?.name ??
           `${member.first_name} ${member.last_name}`,
-        plan: response.member?.plan ?? "Sin plan vigente",
-        expiration: response.member?.endDate
-          ? new Date(
-              `${String(response.member.endDate).slice(0, 10)}T12:00:00`
-            ).toLocaleDateString("es-AR")
-          : "-",
+        plan: response.member?.plan ?? null,
+expiration: response.member?.endDate
+  ? new Date(
+      `${String(response.member.endDate).slice(0, 10)}T12:00:00`
+    ).toLocaleDateString("es-AR")
+  : null,
       },
     };
 
@@ -2881,33 +3044,52 @@ export async function registerAttendanceAction(
 }
 
 //Registrar pagos e historial de pagos
+
+// Registrar pagos e historial de pagos
 export async function createPayment(formData: FormData) {
   const memberId = Number(formData.get("memberId"));
   const planId = Number(formData.get("planId"));
-  const paymentMethod = String(formData.get("paymentMethod") || "").trim();
-  const transactionId = String(formData.get("transactionId") || "").trim() || null;
-  const notes = String(formData.get("notes") || "").trim() || null;
+  const paymentMethod = String(
+    formData.get("paymentMethod") || ""
+  ).trim();
+
+  const transactionId = String(
+    formData.get("transactionId") || ""
+  ).trim() || null;
+
+  const notes = String(
+    formData.get("notes") || ""
+  ).trim() || null;
 
   try {
     const session = await requireTenantSession();
+
     await requireModuleAccess(session, "payments");
 
+    // Validar permisos del administrador.
     if (session.role !== "admin") {
-      return { success: false, error: "No tenés permisos para registrar pagos." };
+      return {
+        success: false,
+        error: "No tenés permisos para registrar pagos.",
+      };
     }
 
+    // Validar identificadores y métodos de pago manuales.
     if (
-      !Number.isFinite(memberId) ||
-      memberId <= 0 ||
-      !Number.isFinite(planId) ||
-      planId <= 0 ||
-      !paymentMethod
-    ) {
-      return { success: false, error: "Datos de pago inválidos." };
-    }
+  !Number.isSafeInteger(memberId) ||
+  memberId <= 0 ||
+  !Number.isSafeInteger(planId) ||
+  planId <= 0 ||
+  !["efectivo", "transferencia", "tarjeta"].includes(paymentMethod)
+) {
+  return {
+    success: false,
+    error: "Datos de pago o método de pago inválidos.",
+  };
+}
 
-    // Enforce tenant ownership and plan type server-side, independently of the UI.
-    // The monthly payment procedure must never process flexible passes or packs.
+    // Validar que el plan sea mensual, esté activo
+    // y pertenezca al gimnasio.
     const [monthlyPlan] = await sql`
       SELECT id
       FROM public.membership_plans
@@ -2917,16 +3099,24 @@ export async function createPayment(formData: FormData) {
         AND access_mode = 'monthly'
       LIMIT 1
     `;
+
     if (!monthlyPlan) {
-      return { success: false, error: "El plan no es mensual, no está activo o no pertenece al gimnasio." };
+      return {
+        success: false,
+        error:
+          "El plan no es mensual, no está activo o no pertenece al gimnasio.",
+      };
     }
 
-    // A single PostgreSQL function records the payment and subscription atomically.
-    // It settles an existing pending period or creates a new renewal.
+    // Registrar el pago de forma atómica en PostgreSQL.
     await sql`
       SELECT public.record_gym_membership_payment(
-        ${session.gymId}, ${memberId}, ${planId},
-        ${paymentMethod}, ${transactionId}, ${notes}
+        ${session.gymId},
+        ${memberId},
+        ${planId},
+        ${paymentMethod},
+        ${transactionId},
+        ${notes}
       ) AS payment_id
     `;
 
@@ -2935,8 +3125,13 @@ export async function createPayment(formData: FormData) {
     revalidatePath("/admin/reportes");
 
     return { success: true };
+
   } catch (error) {
-    console.error("Error exacto al registrar cobro:", error);
+    console.error(
+      "Error exacto al registrar cobro:",
+      error
+    );
+
     return {
       success: false,
       error:
@@ -2946,7 +3141,6 @@ export async function createPayment(formData: FormData) {
     };
   }
 }
-
 
 // Flexible in-person payments use the authenticated API; monthly payments remain separate.
 export async function createFlexibleInPersonPayment(formData: FormData) {
@@ -3079,11 +3273,12 @@ export async function createMercadoPagoPreferenceAction(
     const data = await response.json().catch(() => ({}));
 
     if (!response.ok) {
-      return {
-        success: false,
-        error: data.error || "No se pudo generar la preferencia de pago.",
-      };
-    }
+  return {
+    success: false,
+    code: typeof data.code === "string" ? data.code : undefined,
+    error: data.error || "No se pudo generar la preferencia de pago.",
+  };
+}
 
     return {
       success: true,
@@ -3108,18 +3303,18 @@ export async function getPaymentsHistory() {
     await requireModuleAccess(session, "payments");
 
     const payments = await sql`
-      SELECT 
+      SELECT
         p.id,
         p.amount,
         p.payment_method,
         p.transaction_id,
         p.status,
-        p.payment_date,
+        (p.payment_date AT TIME ZONE 'UTC') AS payment_date,
         p.notes,
         m.first_name,
         m.last_name,
-        COALESCE(m.dni, 'Sin DNI') as dni,
-        mp.name as plan_name
+        COALESCE(m.dni, 'Sin DNI') AS dni,
+        mp.name AS plan_name
       FROM payments p
       JOIN members m ON p.member_id = m.id
       LEFT JOIN subscriptions s ON p.subscription_id = s.id
@@ -3128,13 +3323,13 @@ export async function getPaymentsHistory() {
       ORDER BY p.payment_date DESC
       LIMIT 100
     `;
+
     return payments;
   } catch (error) {
     console.error("Error al obtener pagos:", error);
     return [];
   }
 }
-
 // ==================== KIVRA SAAS / SUPERADMIN ====================
 
 async function requireSuperAdminSession() {
@@ -3624,11 +3819,18 @@ export async function getSaaSBillingOverviewAction() {
           i.due_date,
           i.paid_at,
           i.external_reference,
-          i.created_at
+          i.created_at,
+          pd.payment_method,
+          pd.payment_reference
         FROM saas_invoices i
         JOIN gyms g ON g.id = i.gym_id
-        LEFT JOIN gym_saas_subscriptions gss ON gss.id = i.subscription_id
-        LEFT JOIN saas_plans sp ON sp.id = gss.plan_id
+        LEFT JOIN gym_saas_subscriptions gss
+          ON gss.id = i.subscription_id
+        LEFT JOIN saas_plans sp
+          ON sp.id = gss.plan_id
+        LEFT JOIN public.saas_invoice_payment_details pd
+          ON pd.invoice_id = i.id
+          AND pd.gym_id = i.gym_id
         ORDER BY i.created_at DESC
       `,
     ]);
@@ -3636,6 +3838,7 @@ export async function getSaaSBillingOverviewAction() {
     return { success: true, subscriptions, invoices };
   } catch (error) {
     console.error("Error al cargar facturación SaaS:", error);
+
     return {
       success: false,
       subscriptions: [],
@@ -3861,60 +4064,81 @@ export async function reviewSaaSTransferAction(id: string, decision: "approved" 
   }
 }
 
-export async function markSaaSInvoicePaidAction(invoiceId: number) {
+export async function registerSaaSCashPaymentAction(
+  input: {
+    invoiceId: number;
+    receiptReference: string;
+    notes: string;
+    confirmed: boolean;
+  }
+) {
   try {
     const session = await requireSuperAdminSession();
 
-    if (!Number.isFinite(invoiceId) || invoiceId <= 0) {
-      return { success: false, error: "Factura inválida." };
-    }
-
-    const [invoice] = await sql`
-      UPDATE saas_invoices
-      SET
-        status = 'paid',
-        paid_at = NOW()
-      WHERE id = ${invoiceId}
-        AND status IN ('pending', 'overdue')
-      RETURNING id, gym_id, amount
-    `;
-
-    if (!invoice) {
+    if (
+      !input ||
+      !Number.isSafeInteger(input.invoiceId) ||
+      input.invoiceId <= 0 ||
+      input.invoiceId > 2147483647 ||
+      typeof input.receiptReference !== "string" ||
+      typeof input.notes !== "string" ||
+      input.confirmed !== true
+    ) {
       return {
         success: false,
-        error: "La factura no existe o ya no está pendiente.",
+        error: "Datos del pago en efectivo inválidos.",
       };
     }
 
-    await sql`
-      INSERT INTO saas_audit_log (
-        actor_user_id,
-        action,
-        entity_type,
-        entity_id,
-        gym_id,
-        details
-      )
-      VALUES (
-        ${session.id},
-        'saas_invoice_paid',
-        'saas_invoice',
-        ${String(invoice.id)},
-        ${invoice.gym_id},
-        ${JSON.stringify({ amount: Number(invoice.amount) })}::jsonb
-      )
+    const reference = input.receiptReference.trim();
+    const notes = input.notes.trim();
+
+    if (
+      reference.length > 120 ||
+      notes.length < 1 ||
+      notes.length > 1000
+    ) {
+      return {
+        success: false,
+        error: "Revisá la referencia y las observaciones.",
+      };
+    }
+
+    const [result] = await sql`
+      SELECT public.register_kivra_saas_cash_payment(
+        ${input.invoiceId}::integer,
+        ${session.id}::integer,
+        ${reference || null}::text,
+        ${notes}::text
+      ) AS credited
     `;
+
+    if (result?.credited !== true) {
+      return {
+        success: false,
+        error:
+          "No se pudo acreditar el efectivo. " +
+          "Verificá el estado de la factura y los pagos existentes.",
+      };
+    }
 
     revalidatePath("/admin/facturacion");
     revalidatePath("/admin/actividad");
+    revalidatePath("/admin/mi-suscripcion");
+    revalidatePath("/admin/mi-suscripcion/pendientes");
+    revalidatePath("/admin/mi-suscripcion/historial");
 
     return { success: true };
+
   } catch (error) {
-    console.error("Error al marcar factura SaaS como pagada:", error);
-    return { success: false, error: "No se pudo actualizar la factura SaaS." };
+    console.error("Error al registrar pago SaaS en efectivo:", error);
+
+    return {
+      success: false,
+      error: "No se pudo registrar el pago en efectivo.",
+    };
   }
 }
-
 
 export async function getSaaSAuditLogAction(limit: number = 100) {
   try {
@@ -4015,4 +4239,186 @@ export async function getMemberAssignedTrainer(memberId: number) {
     specialization: rows[0].specialization ? String(rows[0].specialization) : null,
     is_active: rows[0].is_active !== false,
   };
+}
+
+
+export async function getMemberPaymentAvailabilityAction(): Promise<{
+  available: boolean;
+}> {
+  try {
+    const session = await requireTenantSession();
+
+    if (session.role !== "member" || session.gymId == null) {
+      return { available: false };
+    }
+
+    const config = getMercadoPagoOAuthConfig();
+
+    const response = await fetch(
+  apiUrl("/mercadopago/payment-availability"),
+      {
+        method: "GET",
+        headers: await getApiAuthHeaders(),
+        cache: "no-store",
+        redirect: "error",
+        signal: AbortSignal.timeout(10000),
+      }
+    );
+
+    if (!response.ok) {
+      return { available: false };
+    }
+
+    const result = await response.json();
+
+    return {
+      available:
+        result?.success === true &&
+        result?.available === true,
+    };
+  } catch {
+    return { available: false };
+  }
+}
+
+export async function getMercadoPagoConnectionStatusAction(): Promise<{
+  status:
+    | "not_connected"
+    | "connected"
+    | "reauthorization_required"
+    | "unavailable";
+}> {
+  try {
+    const session = await requireGymAdminSession();
+
+    await requireModuleAccess(session, "payments");
+
+    const config = getMercadoPagoOAuthConfig();
+
+    const response = await fetch(
+      `${config.apiOrigin}/api/mercadopago/connection-status`,
+      {
+        method: "GET",
+        headers: await getApiAuthHeaders(),
+        cache: "no-store",
+        redirect: "error",
+        signal: AbortSignal.timeout(60000),
+      }
+    );
+
+    if (!response.ok) {
+      return { status: "unavailable" };
+    }
+
+    const result = await response.json();
+
+    if (result?.success !== true) {
+      return { status: "unavailable" };
+    }
+
+    switch (result.status) {
+      case "not_connected":
+      case "connected":
+      case "reauthorization_required":
+      case "unavailable":
+        return { status: result.status };
+
+      default:
+        return { status: "unavailable" };
+    }
+  } catch {
+    return { status: "unavailable" };
+  }
+}
+export async function disconnectMercadoPagoAction(): Promise<{
+  success: boolean;
+  code?: string;
+  error?: string;
+}> {
+  try {
+    const session = await requireGymAdminSession();
+
+    await requireModuleAccess(session, "payments");
+
+    const config = getMercadoPagoOAuthConfig();
+
+    const response = await fetch(
+      `${config.apiOrigin}/api/mercadopago/disconnect`,
+      {
+        method: "POST",
+        headers: await getApiAuthHeaders(),
+        cache: "no-store",
+        redirect: "error",
+        signal: AbortSignal.timeout(60000),
+      }
+    );
+
+    const result = await response.json().catch(() => null);
+
+    if (
+      response.ok &&
+      result?.success === true &&
+      result?.status === "not_connected" &&
+      [
+        "DISCONNECTED",
+        "ALREADY_DISCONNECTED",
+        "NOT_CONNECTED",
+      ].includes(result.code)
+    ) {
+      return {
+        success: true,
+        code: result.code,
+      };
+    }
+
+    if (
+      response.status === 409 &&
+      result?.code === "PENDING_ORDERS"
+    ) {
+      return {
+        success: false,
+        code: "PENDING_ORDERS",
+        error:
+          "Existen órdenes pendientes de pago o revisión. Resolvelas antes de desconectar Mercado Pago.",
+      };
+    }
+    if (
+      response.status === 409 &&
+      result?.code === "PENDING_ORDERS"
+    ) {
+      return {
+        success: false,
+        code: "PENDING_ORDERS",
+        error:
+          "Existen órdenes pendientes de pago o revisión. Resolvelas antes de desconectar Mercado Pago.",
+      };
+    }
+
+    if (
+      response.status === 409 &&
+      result?.code === "PENDING_PREFERENCES"
+    ) {
+      return {
+        success: false,
+        code: "PENDING_PREFERENCES",
+        error:
+          "Existen operaciones de pago pendientes de confirmación o revisión. Resolvelas antes de desconectar Mercado Pago.",
+      };
+    }
+
+    return {
+      success: false,
+      code: "MP_DISCONNECT_ERROR",
+      error:
+        "No se pudo confirmar la desconexión. Verificá el estado de la cuenta.",
+    };
+
+  } catch {
+    return {
+      success: false,
+      code: "MP_DISCONNECT_UNAVAILABLE",
+      error:
+        "No se pudo confirmar la operación. Verificá la conexión antes de reintentar.",
+    };
+  }
 }

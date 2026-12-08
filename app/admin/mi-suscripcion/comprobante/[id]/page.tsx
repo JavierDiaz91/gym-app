@@ -2,8 +2,11 @@ import { notFound, redirect } from "next/navigation";
 import { getSession } from "@/app/actions";
 import { sql } from "@/lib/db";
 import PrintButton from "./PrintButton";
-
 export const dynamic = "force-dynamic";
+import {
+  getSaaSPaymentMethodLabel,
+  getSaaSPaymentReferenceLabel,
+} from "@/lib/saas-payment-methods";
 
 const money = (v: unknown) => Number(v).toLocaleString("es-AR", { style: "currency", currency: "ARS" });
 const date = (v: unknown) => v ? new Date(String(v)).toLocaleDateString("es-AR", { timeZone: "UTC" }) : "—";
@@ -11,18 +14,51 @@ const date = (v: unknown) => v ? new Date(String(v)).toLocaleDateString("es-AR",
 export default async function ComprobantePage({ params }: { params: Promise<{ id: string }> }) {
   const session = await getSession();
   if (!session) redirect("/login");
-  if (session.role !== "admin" || !session.gymId) redirect("/admin");
+
+const isSuperAdmin = session.role === "superadmin";
+
+const isGymAdmin =
+  session.role === "admin" &&
+  session.gymId != null;
+
+if (!isSuperAdmin && !isGymAdmin) {
+  notFound();
+}
   const { id } = await params;
   const invoiceId = Number(id);
   if (!Number.isSafeInteger(invoiceId) || invoiceId <= 0) notFound();
   const [invoice] = await sql`
-    SELECT i.id, i.amount, i.status, i.period_start, i.period_end, i.due_date, i.paid_at,
-           i.external_reference, i.created_at, g.name AS gym_name, p.name AS plan_name
-    FROM saas_invoices i JOIN gyms g ON g.id = i.gym_id
-    LEFT JOIN gym_saas_subscriptions s ON s.id = i.subscription_id AND s.gym_id = i.gym_id
-    LEFT JOIN saas_plans p ON p.id = s.plan_id
-    WHERE i.id = ${invoiceId} AND i.gym_id = ${session.gymId} LIMIT 1
-  `;
+  SELECT
+    i.id,
+    i.amount,
+    i.status,
+    i.period_start,
+    i.period_end,
+    i.due_date,
+    i.paid_at,
+    i.external_reference,
+    i.created_at,
+    g.name AS gym_name,
+    p.name AS plan_name,
+    pd.payment_method,
+    pd.payment_reference
+  FROM saas_invoices i
+  JOIN gyms g ON g.id = i.gym_id
+  LEFT JOIN gym_saas_subscriptions s
+    ON s.id = i.subscription_id
+    AND s.gym_id = i.gym_id
+  LEFT JOIN saas_plans p
+    ON p.id = s.plan_id
+  LEFT JOIN public.saas_invoice_payment_details pd
+    ON pd.invoice_id = i.id
+    AND pd.gym_id = i.gym_id
+  WHERE i.id = ${invoiceId}
+  AND (
+    ${isSuperAdmin}::boolean
+    OR i.gym_id = ${session.gymId ?? null}::integer
+  )
+LIMIT 1
+`;
   if (!invoice || invoice.status === "cancelled") notFound();
   const paid = invoice.status === "paid";
   return <div className="mx-auto max-w-3xl space-y-5">
@@ -44,7 +80,29 @@ export default async function ComprobantePage({ params }: { params: Promise<{ id
           <div className="mt-5 flex items-center justify-between border-t border-slate-200 pt-4"><span className="font-semibold">{paid ? "Total recibido" : "Total a pagar"}</span><span className="text-2xl font-extrabold">{money(invoice.amount)}</span></div>
         </div>
         <div className="flex flex-wrap items-center justify-between gap-3"><p className="text-sm">Estado: <strong>{paid ? "Pago registrado" : invoice.status === "overdue" ? "Vencido" : "Pendiente"}</strong></p><p className="text-sm text-slate-600">Emitido: {date(invoice.created_at)}</p></div>
-        {invoice.external_reference && <p className="break-all text-xs text-slate-600">Referencia externa: {invoice.external_reference}</p>}
+       {paid && (
+  <div className="grid gap-4 rounded-xl border border-slate-200 bg-slate-50 p-5 sm:grid-cols-2">
+    <div>
+      <p className="text-xs uppercase tracking-wider text-slate-500">
+        Medio de pago
+      </p>
+      <p className="mt-1 font-semibold">
+        {getSaaSPaymentMethodLabel(invoice.payment_method)}
+      </p>
+    </div>
+
+    {invoice.payment_reference && (
+      <div>
+        <p className="text-xs uppercase tracking-wider text-slate-500">
+          {getSaaSPaymentReferenceLabel(invoice.payment_method)}
+        </p>
+        <p className="mt-1 break-all font-semibold">
+          {invoice.payment_reference}
+        </p>
+      </div>
+    )}
+  </div>
+)}
         <div className="border-t border-slate-200 pt-5 text-xs leading-relaxed text-slate-500">
           Documento comercial de Kivra. No es una factura fiscal ni reemplaza comprobantes emitidos conforme a la normativa tributaria.
           {paid ? " El pago figura registrado en Kivra." : " Este aviso no acredita que se haya recibido un pago."}

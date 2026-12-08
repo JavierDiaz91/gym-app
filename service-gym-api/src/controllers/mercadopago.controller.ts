@@ -1,4 +1,8 @@
-import { createHmac, timingSafeEqual } from "crypto";
+import {
+  createMercadoPagoOrder,
+  processMercadoPagoOrder,
+  MercadoPagoOrderError,
+} from "../services/mercadopago-orders";
 import { Request, Response } from "express";
 import {
   InvalidWebhookSignatureError,
@@ -7,13 +11,75 @@ import {
 import { sql } from "../db/neon";
 import { AuthenticatedRequest, getRequestGymId } from "../middlewares/auth";
 
-const OAUTH_STATE_TTL_SECONDS = 10 * 60;
+import {
+  createMercadoPagoOAuthState,
+  consumeMercadoPagoOAuthState,
+  MercadoPagoOAuthStateError,
+} from "../services/mercadopago-oauth-state";
 
+import {
+  encryptMercadoPagoToken,
+} from "../services/mercadopago-crypto";
 
-function useTestCredentialsForTenant(tenantId: string): boolean {
+import {
+  getMercadoPagoAccessToken,
+  MercadoPagoTokenError,
+  getExpectedLiveMode,
+} from "../services/mercadopago-tokens";
+
+import {
+  resolveMercadoPagoTokenMode,
+} from "../services/mercadopago-token-mode";
+
+import {
+  verifyMercadoPagoTestSeller,
+  verifyMercadoPagoProductionSeller,
+} from "../services/mercadopago-account-mode";
+
+import { randomUUID } from "node:crypto";
+
+import {
+  getMercadoPagoPreferenceContext,
+  reserveMercadoPagoPreferenceOperation,
+  completeMercadoPagoPreferenceOperation,
+} from "../services/mercadopago-preferences";
+
+function getMercadoPagoCheckoutApi(): "preferences" | "orders" {
+  const mode = process.env.MP_CHECKOUT_API?.trim();
+
+  if (mode === undefined || mode === "preferences") {
+    return "preferences";
+  }
+
+  if (mode === "orders") {
+    if (getExpectedLiveMode() !== true) {
+      throw new MercadoPagoOrderError(
+        "MP_ORDERS_ENVIRONMENT_NOT_ALLOWED",
+        "Orders requiere credenciales OAuth compatibles."
+      );
+    }
+
+    return "orders";
+  }
+
+  throw new MercadoPagoOrderError(
+    "MP_CHECKOUT_API_INVALID",
+    "La API de checkout configurada no es válida."
+  );
+}
+
+function useTestCredentialsForTenant(
+  tenantId: string
+): boolean {
+  const testTenantId = String(
+    process.env.MP_TEST_TENANT_ID || ""
+  ).trim();
+
   return (
+    process.env.MP_OAUTH_TEST_MODE === "true" &&
     process.env.MP_USE_TEST_CREDENTIALS === "true" &&
-    String(process.env.MP_TEST_TENANT_ID || "").trim() === String(tenantId)
+    /^\d+$/.test(testTenantId) &&
+    testTenantId === String(tenantId)
   );
 }
 
@@ -28,22 +94,71 @@ function getTestSellerUserId(): string | null {
 }
 
 function getWebhookSecrets(): string[] {
-  const candidates = [
-    process.env.MP_WEBHOOK_SECRET_TEST,
-    process.env.MP_WEBHOOK_SECRET_PROD,
-  ]
-    .map((value) => String(value || "").trim())
-    .filter(Boolean);
+  const oauthTestMode = process.env.MP_OAUTH_TEST_MODE;
 
-  const uniqueSecrets = Array.from(new Set(candidates));
-
-  if (uniqueSecrets.length === 0) {
+  if (oauthTestMode !== "true" && oauthTestMode !== "false") {
     throw new Error(
-      "Debe configurarse MP_WEBHOOK_SECRET_TEST o MP_WEBHOOK_SECRET_PROD."
+      "El ambiente OAuth de Mercado Pago no esta configurado."
     );
   }
 
-  return uniqueSecrets;
+  const secretName =
+    oauthTestMode === "true"
+      ? "MP_WEBHOOK_SECRET_TEST"
+      : "MP_WEBHOOK_SECRET_PROD";
+
+  const secret = String(
+    process.env[secretName] || ""
+  ).trim();
+
+  if (!secret) {
+    throw new Error(
+      `Debe configurarse ${secretName}.`
+    );
+  }
+
+  return [secret];
+}
+
+// Keep the original signed timestamp unchanged for SDK verification.
+function verifyWebhookTimestamp(xSignature: string): string | undefined {
+  const timestamps: string[] = [];
+
+  for (const part of xSignature.split(",")) {
+    const separator = part.indexOf("=");
+    const key = (separator === -1 ? part : part.slice(0, separator))
+      .trim().toLowerCase();
+    if (key === "ts") {
+      timestamps.push(separator === -1 ? "" : part.slice(separator + 1).trim());
+    }
+  }
+
+  if (timestamps.length !== 1) {
+    return timestamps.length === 0 ? "MissingTimestamp" : "DuplicateTimestamp";
+  }
+
+  const timestamp = timestamps[0];
+  if (!/^[1-9]\d{9}(?:\d{3})?$/.test(timestamp)) {
+    return "InvalidTimestamp";
+  }
+
+  const timestampMs = Number(timestamp) * (timestamp.length === 10 ? 1000 : 1);
+  const ageMs = Date.now() - timestampMs;
+  const maxAge = process.env.MP_WEBHOOK_MAX_AGE_SECONDS;
+
+  if (maxAge !== undefined &&
+      (!/^[1-9]\d{0,7}$/.test(maxAge) || Number(maxAge) > 2592000)) {
+    throw new Error("Invalid MP_WEBHOOK_MAX_AGE_SECONDS configuration.");
+  }
+
+  if (ageMs < -300_000) {
+    return "TimestampInFuture";
+  }
+  if (maxAge !== undefined && ageMs > Number(maxAge) * 1000) {
+    return "TimestampOutOfTolerance";
+  }
+
+  return undefined;
 }
 
 function verifyWebhookSignature(req: Request): {
@@ -53,9 +168,15 @@ function verifyWebhookSignature(req: Request): {
   const xSignature = String(req.header("x-signature") || "").trim();
   const xRequestId = String(req.header("x-request-id") || "").trim();
   const rawDataId = req.query["data.id"];
-  const queryDataId = Array.isArray(rawDataId)
-    ? String(rawDataId[rawDataId.length - 1] || "")
-    : String(rawDataId || "");
+
+  if (
+    typeof rawDataId !== "string" ||
+    !/^(?:\d{1,30}|ORD[A-Z0-9]{1,97})$/.test(rawDataId)
+  ) {
+    return { valid: false, reason: "InvalidDataId" };
+  }
+
+  const queryDataId = rawDataId.toLowerCase();
   if (!xSignature || !xRequestId) {
     return {
       valid: false,
@@ -73,6 +194,12 @@ function verifyWebhookSignature(req: Request): {
         dataId: queryDataId,
         secret,
       });
+
+      const timestampReason = verifyWebhookTimestamp(xSignature);
+      if (timestampReason) {
+        return { valid: false, reason: timestampReason };
+      }
+
       return { valid: true };
     } catch (error) {
       if (error instanceof InvalidWebhookSignatureError) {
@@ -83,69 +210,19 @@ function verifyWebhookSignature(req: Request): {
     }
   }
 
-  return {
-    valid: false,
-    reason: lastReason,
-  };
+  return { valid: false, reason: lastReason };
 }
 
-function getOAuthStateSecret() {
-  const secret = process.env.MP_OAUTH_STATE_SECRET || process.env.SESSION_SECRET;
-  if (!secret || secret.length < 32) {
-    throw new Error(
-      "MP_OAUTH_STATE_SECRET o SESSION_SECRET debe tener al menos 32 caracteres."
-    );
-  }
-  return secret;
-}
-
-function signOAuthState(gymId: number) {
-  const payload = Buffer.from(
-    JSON.stringify({
-      gymId,
-      exp: Math.floor(Date.now() / 1000) + OAUTH_STATE_TTL_SECONDS,
-    }),
-    "utf8"
-  ).toString("base64url");
-
-  const signature = createHmac("sha256", getOAuthStateSecret())
-    .update(payload)
-    .digest("base64url");
-
-  return `${payload}.${signature}`;
-}
-
-function verifyOAuthState(state: string): { gymId: number } | null {
+function getOAuthRedirectUri(): string | null {
+  const value = process.env.MP_OAUTH_REDIRECT_URI?.trim();
+  if (!value) return null;
   try {
-    const [payload, signature, ...rest] = state.split(".");
-    if (!payload || !signature || rest.length > 0) return null;
-
-    const expected = createHmac("sha256", getOAuthStateSecret())
-      .update(payload)
-      .digest();
-
-    const received = Buffer.from(signature, "base64url");
-    if (
-      received.length !== expected.length ||
-      !timingSafeEqual(received, expected)
-    ) {
+    const url = new URL(value);
+    if (url.protocol !== "https:" || url.username || url.password ||
+        url.search || url.hash || url.pathname !== "/api/mercadopago/callback") {
       return null;
     }
-
-    const decoded = JSON.parse(
-      Buffer.from(payload, "base64url").toString("utf8")
-    );
-
-    if (
-      !Number.isFinite(Number(decoded.gymId)) ||
-      Number(decoded.gymId) <= 0 ||
-      !Number.isFinite(Number(decoded.exp)) ||
-      Number(decoded.exp) <= Math.floor(Date.now() / 1000)
-    ) {
-      return null;
-    }
-
-    return { gymId: Number(decoded.gymId) };
+    return value;
   } catch {
     return null;
   }
@@ -155,150 +232,662 @@ export const connectMercadoPago = async (
   req: AuthenticatedRequest,
   res: Response
 ) => {
+  res.setHeader("Cache-Control", "no-store");
   try {
     if (!req.auth) {
-      return res.status(401).json({ error: "Autenticación requerida." });
-    }
-
-    const gymId = getRequestGymId(req, req.query.tenantId);
-    if (!gymId) {
-      return res.status(400).json({ error: "Gimnasio inválido." });
-    }
-
-    const clientId = process.env.MP_CLIENT_ID;
-    const publicUrl = process.env.PUBLIC_URL?.replace(/\/$/, "");
-
-    if (!clientId || !publicUrl) {
-      return res.status(500).json({
-        error:
-          "Configuración incompleta: MP_CLIENT_ID o PUBLIC_URL no están definidos.",
+      return res.status(401).json({
+        error: "Autenticación requerida.",
       });
     }
 
-    const redirectUri = `${publicUrl}/api/mercadopago/callback`;
-    const state = signOAuthState(gymId);
+    if (req.auth.role !== "admin") {
+      return res.status(403).json({
+        code: "FORBIDDEN",
+        error: "Solo el administrador del gimnasio puede vincular Mercado Pago.",
+      });
+    }
 
-    res.setHeader("ngrok-skip-browser-warning", "true");
+    if (req.auth.gymStatus !== "active") {
+      return res.status(403).json({
+        code: "TENANT_SUSPENDED",
+        error: "El gimnasio no está activo.",
+      });
+    }
 
-    const mpAuthUrl =
-      "https://auth.mercadopago.com/authorization" +
-      `?client_id=${encodeURIComponent(clientId)}` +
-      "&response_type=code&platform_id=mp" +
-      `&state=${encodeURIComponent(state)}` +
-      `&redirect_uri=${encodeURIComponent(redirectUri)}`;
+    const gymId = req.auth.gymId;
 
-    return res.redirect(mpAuthUrl);
+    if (
+      gymId === null ||
+      !Number.isSafeInteger(gymId) ||
+      gymId <= 0
+    ) {
+      return res.status(400).json({
+        error: "Gimnasio inválido.",
+      });
+    }
+
+    const clientId = process.env.MP_CLIENT_ID;
+    const clientSecret = process.env.MP_CLIENT_SECRET;
+    const redirectUri = getOAuthRedirectUri();
+
+    if (!clientId || !clientSecret || !redirectUri) {
+      return res.status(500).json({
+        success: false,
+        code: "MP_CONFIGURATION_ERROR",
+        error: "La integración con Mercado Pago no está configurada.",
+      });
+    }
+
+    // Validar el ambiente OAuth antes de crear el estado.
+    const oauthTestMode = process.env.MP_OAUTH_TEST_MODE;
+
+    if (
+      oauthTestMode !== "true" &&
+      oauthTestMode !== "false"
+    ) {
+      return res.status(503).json({
+        success: false,
+        code: "OAUTH_MODE_NOT_CONFIGURED",
+        error: "El ambiente OAuth de Mercado Pago no está configurado.",
+      });
+    }
+    const browserBinding = req.body?.browserBinding;
+    if (typeof browserBinding !== "string" ||
+        !/^[A-Za-z0-9_-]{43}$/.test(browserBinding)) {
+      return res.status(400).json({
+        success: false,
+        code: "INVALID_BROWSER_BINDING",
+        error: "Vinculacion del navegador invalida.",
+      });
+    }
+
+    const { state, codeChallenge } = await createMercadoPagoOAuthState({
+      gymId,
+      userId: req.auth.userId,
+      sessionVersion: req.auth.sessionVersion,
+      browserBinding,
+    });
+
+    const authorizationUrl = new URL(
+      "https://auth.mercadopago.com/authorization"
+    );
+
+    authorizationUrl.search = new URLSearchParams({
+  client_id: clientId,
+  response_type: "code",
+  platform_id: "mp",
+  state,
+  redirect_uri: redirectUri,
+  code_challenge: codeChallenge,
+  code_challenge_method: "S256",
+}).toString();
+
+    res.setHeader("Cache-Control", "no-store");
+
+    return res.status(200).json({
+      success: true,
+      authorizationUrl: authorizationUrl.toString(),
+    });
+
   } catch (error) {
-    console.error("Error iniciando OAuth de Mercado Pago:", error);
-    return res.status(500).json({ error: "No se pudo iniciar la vinculación." });
+    if (error instanceof MercadoPagoOAuthStateError) {
+      return res.status(403).json({
+        success: false,
+        code: error.code,
+        error: error.message,
+      });
+    }
+
+    console.error(
+      "[MP OAUTH CONNECT]",
+      error instanceof Error
+        ? error.name
+        : "UnknownError"
+    );
+
+    return res.status(500).json({
+      success: false,
+      error: "No se pudo iniciar la vinculación.",
+    });
   }
 };
 
-export const mercadoPagoCallback = async (req: Request, res: Response) => {
-  const { code, state, error } = req.query;
-  const frontendUrl = process.env.FRONTEND_URL?.replace(/\/$/, "");
 
-  if (!frontendUrl) {
-    return res.status(500).json({
-      error: "FRONTEND_URL no está configurada en el entorno.",
-    });
+export const mercadoPagoCallback = async (
+  req: AuthenticatedRequest,
+  res: Response
+) => {
+  const { code, state, error, browserBinding } = req.body ?? {};
+
+  res.setHeader("Cache-Control", "no-store");
+  res.setHeader("Referrer-Policy", "no-referrer");
+
+  const fail = (status: number, code: string) => {
+  console.warn("[MP OAUTH CALLBACK REJECTED]", {
+    status,
+    code,
+  });
+
+  return res.status(status).json({
+    success: false,
+    code,
+  });
+};
+
+  const auth = req.auth;
+  if (!auth) return fail(401, "authentication_required");
+  if (auth.role !== "admin" || auth.gymStatus !== "active" ||
+      auth.gymId === null || !Number.isSafeInteger(auth.gymId) ||
+      auth.gymId <= 0) {
+    return fail(403, "forbidden");
   }
 
-  if (error || !code || !state) {
-    return res.redirect(
-      `${frontendUrl}/admin/pagos?status=error&message=access_denied`
-    );
-  }
-
-  const stateData = verifyOAuthState(String(state));
-  if (!stateData) {
-    return res.redirect(
-      `${frontendUrl}/admin/pagos?status=error&message=invalid_state`
-    );
+  if (error) return fail(400, "access_denied");
+  if (typeof code !== "string" || !code.trim() ||
+      typeof state !== "string" || !state.trim()) {
+    return fail(400, "invalid_oauth_response");
   }
 
   try {
-    const publicUrl = process.env.PUBLIC_URL?.replace(/\/$/, "");
+    const redirectUri = getOAuthRedirectUri();
     const clientId = process.env.MP_CLIENT_ID;
     const clientSecret = process.env.MP_CLIENT_SECRET;
 
-    if (!publicUrl || !clientId || !clientSecret) {
-      return res.status(500).json({
-        error: "Configuración de servidor incompleta para OAuth.",
+    if (!redirectUri || !clientId || !clientSecret) {
+      return fail(500, "configuration_error");
+    }
+
+    // Validar el ambiente antes de consumir OAuth State.
+    const oauthTestMode = process.env.MP_OAUTH_TEST_MODE;
+
+    if (
+      oauthTestMode !== "true" &&
+      oauthTestMode !== "false"
+    ) {
+      return fail(503, "oauth_mode_not_configured");
+    }
+
+    const requestTestToken =
+  process.env.MP_OAUTH_REQUEST_TEST_TOKEN;
+
+if (
+  requestTestToken !== undefined &&
+  requestTestToken !== "true" &&
+  requestTestToken !== "false"
+) {
+  return fail(503, "oauth_token_mode_not_configured");
+}
+
+const useOAuthTestToken =
+  requestTestToken === undefined
+    ? oauthTestMode === "true"
+    : requestTestToken === "true";
+
+if (oauthTestMode === "false" && useOAuthTestToken) {
+  return fail(503, "oauth_token_mode_not_allowed");
+}
+
+    // Consumir el estado solamente cuando la
+    // configuracion OAuth es valida.
+    const stateData = await consumeMercadoPagoOAuthState(
+      state,
+      browserBinding,
+      {
+        gymId: auth.gymId,
+        userId: auth.userId,
+        sessionVersion: auth.sessionVersion,
+      }
+    );
+
+    const gymId = stateData.gymId;
+    const response = await fetch(
+  "https://api.mercadopago.com/oauth/token",
+  {
+    method: "POST",
+    headers: {
+      "Content-Type": "application/json",
+      Accept: "application/json",
+    },
+    body: JSON.stringify({
+      client_secret: clientSecret,
+      client_id: clientId,
+      grant_type: "authorization_code",
+      code,
+      redirect_uri: redirectUri,
+      code_verifier: stateData.codeVerifier,
+      test_token: useOAuthTestToken,
+    }),
+    redirect: "error",
+    signal: AbortSignal.timeout(15000),
+  }
+);
+
+    if (!response.ok) {
+      console.error(
+        "[MP OAUTH CALLBACK] Token exchange failed:",
+        response.status
+      );
+
+      return fail(502, "token_exchange_failed");
+    }
+
+    const data = await response.json().catch(() => null);
+    console.info("[MP OAUTH RESPONSE METADATA]", {
+  responseFields: data ? Object.keys(data) : [],
+  tokenPrefix:
+    typeof data?.access_token === "string"
+      ? data.access_token.startsWith("TEST-")
+        ? "TEST"
+        : data.access_token.startsWith("APP_USR-")
+          ? "APP_USR"
+          : "UNKNOWN"
+      : "MISSING",
+  tokenType:
+    data?.token_type === "bearer"
+      ? "bearer"
+      : "other_or_missing",
+  hasLiveMode:
+    data !== null &&
+    Object.prototype.hasOwnProperty.call(data, "live_mode"),
+  requestedTestToken: useOAuthTestToken,
+});
+    if (
+      !data ||
+      typeof data.access_token !== "string" ||
+      !data.access_token.trim() ||
+      typeof data.refresh_token !== "string" ||
+      !data.refresh_token.trim() ||
+      !/^\d+$/.test(String(data.user_id ?? "")) ||
+      !Number.isFinite(data.expires_in) ||
+      data.expires_in <= 0
+    ) {
+      return fail(502, "invalid_token_response");
+    }
+
+        let verifiedTestSeller = false;
+
+    // Verificar la identidad del vendedor en DEV.
+    if (oauthTestMode === "true") {
+      try {
+        await verifyMercadoPagoTestSeller(
+          data.access_token,
+          String(data.user_id)
+        );
+
+        verifiedTestSeller = true;
+      } catch {
+        console.warn(
+          "[MP OAUTH CALLBACK] Test seller verification failed."
+        );
+
+        return fail(
+          403,
+          "oauth_test_seller_not_authorized"
+        );
+      }
+    }
+
+    // Validar el modo de la credencial OAuth.
+    const resolvedLiveMode =
+      resolveMercadoPagoTokenMode(
+        data.access_token,
+        data.live_mode,
+        verifiedTestSeller
+      );
+
+    if (
+  resolvedLiveMode === null ||
+  resolvedLiveMode !== !useOAuthTestToken
+) {
+  return fail(
+    502,
+    "oauth_token_mode_mismatch"
+  );
+}
+
+// Verificar la identidad del vendedor en PROD.
+if (oauthTestMode === "false") {
+  try {
+    await verifyMercadoPagoProductionSeller(
+      data.access_token,
+      String(data.user_id)
+    );
+  } catch {
+    console.warn(
+      "[MP OAUTH CALLBACK] Production seller verification failed."
+    );
+
+    return fail(
+      403,
+      "oauth_production_seller_not_authorized"
+    );
+  }
+}
+    const encryptedAccessToken =
+      encryptMercadoPagoToken(
+        data.access_token,
+        gymId,
+        "access_token"
+      );
+
+    const encryptedRefreshToken =
+      encryptMercadoPagoToken(
+        data.refresh_token,
+        gymId,
+        "refresh_token"
+      );
+
+    const tokenExpiresAt = new Date(
+      Date.now() + data.expires_in * 1000
+    ).toISOString();
+
+    const publicKey =
+      typeof data.public_key === "string"
+        ? data.public_key
+        : null;
+
+    // Verificar nuevamente el contexto de autorización
+    // antes de guardar las credenciales.
+
+const rows = await sql`
+  WITH authorized_gym AS MATERIALIZED (
+    SELECT g.id
+    FROM public.users AS u
+    INNER JOIN public.gyms AS g
+      ON g.id = u.gym_id
+    WHERE u.id = ${stateData.userId}
+      AND u.session_version = ${stateData.sessionVersion}
+      AND u.role = 'admin'
+      AND u.gym_id = ${gymId}
+      AND g.status = 'active'
+      AND g.mp_oauth_generation = ${stateData.oauthGeneration}
+      AND public.kivra_gym_module_enabled(
+        g.id,
+        'payments'::text,
+        'admin'::text
+      ) = true
+    FOR UPDATE OF g, u
+  ),
+  saved_config AS (
+    INSERT INTO public.tenant_payment_configs (
+      tenant_id,
+      provider,
+      access_token,
+      refresh_token,
+      public_key,
+      mp_user_id,
+      token_expires_at,
+      live_mode,
+      refresh_lock_id,
+      refresh_lock_until,
+      disconnected_at,
+      updated_at
+    )
+    SELECT
+      ${String(gymId)},
+      'mercadopago',
+      ${encryptedAccessToken},
+      ${encryptedRefreshToken},
+      ${publicKey},
+      ${String(data.user_id)},
+      ${tokenExpiresAt}::timestamptz,
+      ${resolvedLiveMode}::boolean,
+      NULL,
+      NULL,
+      NULL,
+      NOW()
+    FROM authorized_gym
+
+    ON CONFLICT (tenant_id)
+    DO UPDATE SET
+      access_token = EXCLUDED.access_token,
+      refresh_token = EXCLUDED.refresh_token,
+      public_key = EXCLUDED.public_key,
+      mp_user_id = EXCLUDED.mp_user_id,
+      token_expires_at = EXCLUDED.token_expires_at,
+      live_mode = EXCLUDED.live_mode,
+      refresh_lock_id = NULL,
+      refresh_lock_until = NULL,
+      disconnected_at = NULL,
+      updated_at = NOW()
+
+    WHERE tenant_payment_configs.provider = 'mercadopago'
+  AND tenant_payment_configs.mp_user_id = EXCLUDED.mp_user_id
+  AND (
+    tenant_payment_configs.live_mode IS NULL
+    OR tenant_payment_configs.live_mode = EXCLUDED.live_mode
+  )
+
+    RETURNING id, tenant_id, mp_user_id
+  ),
+  advanced_generation AS (
+    UPDATE public.gyms AS g
+    SET mp_oauth_generation = g.mp_oauth_generation + 1
+    FROM saved_config AS c
+    WHERE g.id = c.tenant_id::integer
+    RETURNING g.id, g.mp_oauth_generation
+  ),
+  audit_entry AS (
+    INSERT INTO public.saas_audit_log (
+      actor_user_id,
+      action,
+      entity_type,
+      entity_id,
+      gym_id,
+      details
+    )
+    SELECT
+      ${stateData.userId},
+      'mercadopago_connected',
+      'tenant_payment_config',
+      c.id::text,
+      g.id,
+      jsonb_build_object(
+        'provider', 'mercadopago',
+        'mp_user_id', c.mp_user_id,
+        'oauth_generation', g.mp_oauth_generation
+      )
+    FROM saved_config AS c
+    INNER JOIN advanced_generation AS g
+      ON g.id = c.tenant_id::integer
+    RETURNING id
+  )
+  SELECT c.tenant_id
+  FROM saved_config AS c
+  INNER JOIN advanced_generation AS g
+    ON g.id = c.tenant_id::integer
+  CROSS JOIN audit_entry
+`;
+
+
+    if (rows.length !== 1) {
+      return fail(403, "authorization_revoked");
+    }
+
+    console.log(
+      "[MP OAUTH CALLBACK] Vinculación completada. Gym:",
+      gymId
+    );
+
+    return res.status(200).json({ success: true });
+
+  } catch (err) {
+    if (err instanceof MercadoPagoOAuthStateError) {
+      console.warn(
+        "[MP OAUTH CALLBACK]",
+        err.code
+      );
+
+      return fail(403, "invalid_state");
+    }
+
+    console.error(
+      "[MP OAUTH CALLBACK]",
+      err instanceof Error
+        ? err.name
+        : "UnknownError"
+    );
+
+    return fail(500, "oauth_failed");
+  }
+};
+
+
+export const getMemberPaymentAvailability = async (
+  req: AuthenticatedRequest,
+  res: Response
+) => {
+  res.setHeader("Cache-Control", "no-store");
+
+  const unavailable = () =>
+    res.status(200).json({
+      success: true,
+      available: false,
+    });
+
+  try {
+    const auth = req.auth;
+
+    if (!auth) {
+      return res.status(401).json({
+        success: false,
+        available: false,
       });
     }
 
-    const redirectUri = `${publicUrl}/api/mercadopago/callback`;
-
-    const response = await fetch("https://api.mercadopago.com/oauth/token", {
-      method: "POST",
-      headers: {
-        "Content-Type": "application/x-www-form-urlencoded",
-        Accept: "application/json",
-      },
-      body: new URLSearchParams({
-        client_secret: clientSecret,
-        client_id: clientId,
-        grant_type: "authorization_code",
-        code: String(code),
-        redirect_uri: redirectUri,
-      }),
-    });
-
-    const data = await response.json();
-
-    if (!response.ok) {
-      console.error("Error al intercambiar token en Mercado Pago:", data);
-      return res.redirect(`${frontendUrl}/admin/pagos?status=error`);
+    if (
+      auth.role !== "member" ||
+      auth.gymStatus !== "active" ||
+      auth.gymId === null ||
+      !Number.isSafeInteger(auth.gymId) ||
+      auth.gymId <= 0
+    ) {
+      return res.status(403).json({
+        success: false,
+        available: false,
+      });
     }
 
-    const { access_token, refresh_token, public_key, user_id, expires_in } = data;
+    const gymId = auth.gymId;
 
-    if (!access_token || !user_id) {
-      return res.redirect(
-        `${frontendUrl}/admin/pagos?status=error&message=invalid_token_response`
-      );
-    }
-
-    const tokenExpiresAt = new Date(
-      Date.now() + Number(expires_in || 0) * 1000
-    );
-
-    await sql`
-      INSERT INTO tenant_payment_configs (
-        tenant_id,
-        provider,
-        access_token,
-        refresh_token,
-        public_key,
-        mp_user_id,
-        token_expires_at,
-        updated_at
-      )
-      VALUES (
-        ${String(stateData.gymId)},
-        'mercadopago',
-        ${access_token},
-        ${refresh_token || null},
-        ${public_key || null},
-        ${String(user_id)},
-        ${tokenExpiresAt.toISOString()},
-        NOW()
-      )
-      ON CONFLICT (tenant_id)
-      DO UPDATE SET
-        access_token = EXCLUDED.access_token,
-        refresh_token = EXCLUDED.refresh_token,
-        public_key = EXCLUDED.public_key,
-        mp_user_id = EXCLUDED.mp_user_id,
-        token_expires_at = EXCLUDED.token_expires_at,
-        updated_at = NOW()
+    const [member] = await sql`
+      SELECT m.id
+      FROM public.members m
+      INNER JOIN public.gyms g ON g.id = m.gym_id
+      WHERE m.user_id = ${auth.userId}
+        AND m.gym_id = ${gymId}
+        AND m.status = 'active'
+        AND g.status = 'active'
+      LIMIT 1
     `;
 
-    return res.redirect(`${frontendUrl}/admin/pagos?status=success`);
-  } catch (err) {
-    console.error("Error en el flujo OAuth de Mercado Pago:", err);
-    return res.redirect(`${frontendUrl}/admin/pagos?status=error`);
+    if (!member) {
+      return unavailable();
+    }
+
+    const checkoutApi = getMercadoPagoCheckoutApi();
+
+    const useTestCredentials =
+      useTestCredentialsForTenant(String(gymId));
+
+    const rows = await sql`
+      SELECT
+        mp_user_id,
+        disconnected_at,
+        live_mode,
+        NULLIF(BTRIM(access_token), '') IS NOT NULL
+          AS has_access_token,
+        NULLIF(BTRIM(refresh_token), '') IS NOT NULL
+          AS has_refresh_token
+      FROM public.tenant_payment_configs
+      WHERE tenant_id = ${String(gymId)}
+        AND provider = 'mercadopago'
+      LIMIT 2
+    `;
+
+    if (rows.length > 1) {
+      return unavailable();
+    }
+
+    const config = rows[0];
+
+    if (config?.disconnected_at != null) {
+      return unavailable();
+    }
+
+    if (checkoutApi === "orders") {
+      if (
+        useTestCredentials ||
+        !config ||
+        config.live_mode !== true ||
+        !/^\d+$/.test(
+          process.env.MP_CLIENT_ID?.trim() ?? ""
+        )
+      ) {
+        return unavailable();
+      }
+
+      try {
+        const url = new URL(
+          process.env.FRONTEND_URL?.trim() ?? ""
+        );
+
+        if (
+          url.protocol !== "https:" ||
+          url.username ||
+          url.password
+        ) {
+          return unavailable();
+        }
+      } catch {
+        return unavailable();
+      }
+    } else {
+      if (
+        !process.env.FRONTEND_URL?.trim() ||
+        !process.env.PUBLIC_URL?.trim()
+      ) {
+        return unavailable();
+      }
+    }
+
+    if (useTestCredentials) {
+      return res.status(200).json({
+        success: true,
+        available:
+          checkoutApi === "preferences" &&
+          Boolean(getTestAccessToken()) &&
+          /^\d+$/.test(getTestSellerUserId() ?? ""),
+      });
+    }
+
+    if (
+      !config ||
+      !/^\d+$/.test(String(config.mp_user_id ?? "")) ||
+      config.live_mode !== getExpectedLiveMode() ||
+      config.has_access_token !== true ||
+      config.has_refresh_token !== true
+    ) {
+      return unavailable();
+    }
+
+    return res.status(200).json({
+      success: true,
+      available: true,
+    });
+
+  } catch (error) {
+    console.error("[MP MEMBER PAYMENT AVAILABILITY]", {
+      errorName:
+        error instanceof Error
+          ? error.name
+          : "UnknownError",
+    });
+
+    return res.status(503).json({
+      success: false,
+      available: false,
+    });
   }
 };
 
@@ -379,7 +968,27 @@ export const createPreference = async (req: AuthenticatedRequest, res: Response)
         error: "El socio no tiene un correo electrónico registrado.",
       });
     }
+    // Verificar que el gimnasio no haya desconectado
+// Mercado Pago antes de preparar una membresia.
+const [paymentConfig] = await sql`
+  SELECT
+    mp_user_id,
+    disconnected_at
+  FROM public.tenant_payment_configs
+  WHERE tenant_id = ${String(member.gym_id)}
+    AND provider = 'mercadopago'
+  LIMIT 1
+`;
 
+if (
+  paymentConfig &&
+  paymentConfig.disconnected_at != null
+) {
+  return res.status(409).json({
+    code: "MP_ACCOUNT_DISCONNECTED",
+    error: "El gimnasio tiene Mercado Pago desconectado.",
+  });
+}
     let plan = null;
 
     if (planId) {
@@ -409,7 +1018,7 @@ export const createPreference = async (req: AuthenticatedRequest, res: Response)
           AND p.gym_id = ${Number(member.gym_id)}
           AND s.payment_status = 'pending'
           AND s.status IN ('active', 'scheduled')
-          AND s.end_date > CURRENT_DATE
+          AND s.end_date > public.kivra_today()
         ORDER BY s.start_date ASC
         LIMIT 1
       `;
@@ -444,33 +1053,148 @@ export const createPreference = async (req: AuthenticatedRequest, res: Response)
       });
     }
 
-    const tenantIdParam = String(member.gym_id);
 
-    const tenantConfigRes = await sql`
-      SELECT access_token
-      FROM tenant_payment_configs
-      WHERE tenant_id = ${tenantIdParam}
-        AND provider = 'mercadopago'
-      LIMIT 1
-    `;
+const tenantId = Number(member.gym_id);
+const tenantIdParam = String(tenantId);
 
-    const tenantConfigRows = Array.isArray(tenantConfigRes)
-      ? tenantConfigRes
-      : (tenantConfigRes as any)?.rows || [];
+const useTestCredentials =
+  useTestCredentialsForTenant(tenantIdParam);
 
-    const useTestCredentials = useTestCredentialsForTenant(tenantIdParam);
-    const tenantAccessToken = useTestCredentials
-      ? getTestAccessToken()
-      : tenantConfigRows[0]?.access_token;
+const checkoutApi = getMercadoPagoCheckoutApi();
+const preferenceContext = checkoutApi === "preferences"
+  ? await getMercadoPagoPreferenceContext(tenantId)
+  : null;
 
-    if (!tenantAccessToken) {
-      return res.status(400).json({
-        error: useTestCredentials
-          ? "MP_TEST_ACCESS_TOKEN no está configurado para el entorno de prueba."
-          : "El gimnasio no tiene configuradas sus credenciales de Mercado Pago.",
+if (checkoutApi === "preferences") {
+  if (!preferenceContext) {
+    return res.status(409).json({ code: "MP_INVALID_CHECKOUT_CONTEXT", error: "No se pudo validar el gimnasio." });
+  }
+  if (preferenceContext.disconnected) {
+    return res.status(409).json({ code: "MP_ACCOUNT_DISCONNECTED", error: "El gimnasio tiene Mercado Pago desconectado." });
+  }
+  if (!useTestCredentials && (!preferenceContext.sellerId || !/^\d+$/.test(preferenceContext.sellerId))) {
+    return res.status(409).json({ code: "ACCOUNT_NOT_CONNECTED", error: "El gimnasio debe vincular su cuenta de Mercado Pago." });
+  }
+}
+
+let tenantAccessToken: string;
+
+if (useTestCredentials) {
+  const testAccessToken = getTestAccessToken();
+
+  if (!testAccessToken) {
+    return res.status(500).json({
+      code: "MP_TEST_CONFIGURATION_ERROR",
+      error: "Las credenciales de prueba de Mercado Pago no están configuradas.",
+    });
+  }
+
+  tenantAccessToken = testAccessToken;
+} else {
+  try {
+    tenantAccessToken =
+      await getMercadoPagoAccessToken(tenantId);
+
+  } catch (error) {
+    if (error instanceof MercadoPagoTokenError) {
+      if (
+        error.code === "ACCOUNT_NOT_CONNECTED" ||
+        error.code === "RECONNECT_REQUIRED"
+      ) {
+        return res.status(409).json({
+          code: error.code,
+          error: "El gimnasio debe vincular nuevamente su cuenta de Mercado Pago.",
+        });
+      }
+
+      if (error.code === "REFRESH_IN_PROGRESS") {
+        res.setHeader("Retry-After", "5");
+
+        return res.status(503).json({
+          code: error.code,
+          error: "Las credenciales se están renovando. Reintente en unos segundos.",
+        });
+      }
+
+      console.error(
+        "[MP PREFERENCE TOKEN]",
+        error.code
+      );
+
+      return res.status(503).json({
+        code: "MP_TOKEN_UNAVAILABLE",
+        error: "No se pudieron obtener las credenciales de Mercado Pago.",
       });
     }
 
+    console.error(
+      "[MP PREFERENCE TOKEN]",
+      error instanceof Error
+        ? error.name
+        : "UnknownError"
+    );
+
+    return res.status(500).json({
+      code: "MP_TOKEN_ERROR",
+      error: "No se pudieron procesar las credenciales de Mercado Pago.",
+    });
+  }
+}
+    if (checkoutApi === "orders") {
+  if (useTestCredentials) {
+    return res.status(409).json({
+      code: "MP_ORDERS_REQUIRES_OAUTH",
+      error: "Orders requiere una cuenta vinculada mediante OAuth.",
+    });
+  }
+
+  try {
+    const order = await createMercadoPagoOrder({
+      gymId: tenantId,
+      memberId: Number(member.member_id),
+      planId: Number(plan.id),
+      subscriptionId: checkoutSubscriptionId,
+      accessToken: tenantAccessToken,
+    });
+
+    return res.status(200).json(order);
+
+  } catch (error) {
+    if (error instanceof MercadoPagoOrderError) {
+      console.warn("[MP ORDER CHECKOUT]", {
+        code: error.code,
+        gymId: tenantId,
+      });
+
+      const conflictCodes = [
+        "ORDER_CREATION_PENDING",
+        "ORDER_NOT_AVAILABLE",
+        "ORDER_REQUIRES_REVIEW",
+        "ORDER_CONTEXT_MISMATCH",
+        "INVALID_CHECKOUT_CONTEXT",
+      ];
+
+      return res.status(
+        conflictCodes.includes(error.code) ? 409 : 503
+      ).json({
+        code: error.code,
+        error: error.message,
+      });
+    }
+
+    console.error("[MP ORDER CHECKOUT]", {
+      errorName:
+        error instanceof Error
+          ? error.name
+          : "UnknownError",
+    });
+
+    return res.status(503).json({
+      code: "MP_ORDER_UNAVAILABLE",
+      error: "No se pudo generar el checkout de Mercado Pago.",
+    });
+  }
+}
     const frontendUrl = process.env.FRONTEND_URL?.replace(/\/$/, "");
     const publicUrl = process.env.PUBLIC_URL?.replace(/\/$/, "");
 
@@ -487,68 +1211,151 @@ export const createPreference = async (req: AuthenticatedRequest, res: Response)
     const successUrl = `${publicUrl}/api/payments/return?status=success&target=${returnTarget}`;
     const failureUrl = `${publicUrl}/api/payments/return?status=failure&target=${returnTarget}`;
     const pendingUrl = `${publicUrl}/api/payments/return?status=pending&target=${returnTarget}`;
-    const webhookUrl = `${publicUrl}/api/payments/webhook`;
+    const webhookUrl = `${publicUrl}/api/payments/webhook?source_news=webhooks`;
 
-    const mpResponse = await fetch(
-  "https://api.mercadopago.com/checkout/preferences",
-  {
-    method: "POST",
-    headers: {
+    if (!preferenceContext) {
+      return res.status(409).json({ code: "MP_INVALID_CHECKOUT_CONTEXT", error: "No se pudo validar el contexto de Mercado Pago." });
+    }
+
+    const operationId = randomUUID();
+    const externalReference = JSON.stringify({
+      tenantId: tenantIdParam,
+      memberId: member.member_id,
+      planId: plan.id,
+      quotedAmount: unitPrice,
+      subscriptionId: checkoutSubscriptionId,
+      operationId,
+    });
+    const preferenceBody = JSON.stringify({
+      items: [{ id: String(plan.id), title: plan.name, quantity: 1, unit_price: unitPrice, currency_id: "ARS" }],
+      external_reference: externalReference,
+      back_urls: { success: successUrl, failure: failureUrl, pending: pendingUrl },
+      notification_url: webhookUrl,
+      auto_return: "approved",
+    });
+    const preferenceHeaders = {
       Authorization: `Bearer ${tenantAccessToken}`,
       "Content-Type": "application/json",
       ...(process.env.MP_INTEGRATOR_ID?.trim()
         ? { "X-Integrator-Id": process.env.MP_INTEGRATOR_ID.trim() }
         : {}),
-    },
-        body: JSON.stringify({
-          items: [
-            {
-              id: String(plan.id),
-              title: plan.name,
-              quantity: 1,
-              unit_price: unitPrice,
-              currency_id: "ARS",
-            },
-          ],
-          external_reference: JSON.stringify({
-            tenantId: tenantIdParam,
-            memberId: member.member_id,
-            planId: plan.id,
-            quotedAmount: unitPrice,
-            subscriptionId: checkoutSubscriptionId,
-          }),
-          back_urls: {
-            success: successUrl,
-            failure: failureUrl,
-            pending: pendingUrl,
-          },
-          notification_url: webhookUrl,
-          auto_return: "approved",
-        }),
+    };
+
+    const reservation = await reserveMercadoPagoPreferenceOperation({
+      operationId,
+      gymId: tenantId,
+      memberId: Number(member.member_id),
+      planId: Number(plan.id),
+      subscriptionId: checkoutSubscriptionId,
+      expectedGeneration: preferenceContext.generation,
+      expectedSellerId: preferenceContext.sellerId,
+      useTestCredentials,
+      externalReference,
+    });
+    if (reservation !== "RESERVED") {
+      console.warn("[MP PREFERENCE RESERVATION]", { gymId: tenantId, operationId, code: reservation });
+      switch (reservation) {
+        case "ACCOUNT_DISCONNECTED":
+          return res.status(409).json({ code: "MP_ACCOUNT_DISCONNECTED", error: "El gimnasio tiene Mercado Pago desconectado." });
+        case "ACCOUNT_NOT_CONNECTED":
+          return res.status(409).json({ code: "ACCOUNT_NOT_CONNECTED", error: "El gimnasio debe vincular su cuenta de Mercado Pago." });
+        case "AUTHORIZATION_CHANGED":
+        case "ACCOUNT_CHANGED":
+          return res.status(409).json({ code: "MP_AUTHORIZATION_CHANGED", error: "La autorización de Mercado Pago cambió. Inicie nuevamente el checkout." });
+        case "PREFERENCE_PENDING":
+          return res.status(409).json({ code: "MP_PREFERENCE_PENDING", error: "Existe una operación de pago pendiente de confirmación." });
+        case "INVALID_GYM":
+        case "INVALID_CHECKOUT_CONTEXT":
+          return res.status(409).json({ code: "MP_INVALID_CHECKOUT_CONTEXT", error: "La membresía ya no está disponible para el pago." });
+        default:
+          return res.status(500).json({ code: "MP_PREFERENCE_RESERVATION_ERROR", error: "No se pudo preparar la operación de pago." });
       }
-    );
-
-    const preference = await mpResponse.json();
-
-    if (!mpResponse.ok) {
-      console.error("[MP PREFERENCE ERROR]:", preference);
-      return res.status(500).json({
-        error: "Error al comunicarse con Mercado Pago",
-        details: preference,
-      });
     }
 
+    let knownPreferenceId: string | null = null;
+    let preference: any;
+    try {
+      const mpResponse = await fetch("https://api.mercadopago.com/checkout/preferences", {
+        method: "POST",
+        headers: preferenceHeaders,
+        body: preferenceBody,
+        redirect: "error",
+        signal: AbortSignal.timeout(15000),
+      });
+if (!mpResponse.ok) {
+  const providerStatus = mpResponse.status;
+
+  console.warn("[MP PREFERENCE PROVIDER ERROR]", {
+    gymId: tenantId,
+    operationId,
+    httpStatus: providerStatus,
+  });
+
+  // Confirmed provider rejections.
+  const definitiveRejection =
+    providerStatus === 400 ||
+    providerStatus === 401 ||
+    providerStatus === 403 ||
+    providerStatus === 422;
+
+  if (definitiveRejection) {
+    await completeMercadoPagoPreferenceOperation({
+      operationId,
+      gymId: tenantId,
+      status: "failed",
+      preferenceId: null,
+    });
+
+    console.warn("[MP PREFERENCE REJECTED]", {
+      gymId: tenantId,
+      operationId,
+      httpStatus: providerStatus,
+    });
+    return res.status(502).json({
+      code: "MP_PREFERENCE_REJECTED",
+      error: "Mercado Pago rechazo la solicitud de pago. Intente nuevamente o contacte al gimnasio.",
+    });
+  }
+  // Preserve uncertain operations for reconciliation.
+  throw new Error("Mercado Pago preference request failed");
+}
+
+      preference = await mpResponse.json();
+      if (typeof preference?.id === "string" && preference.id.trim()) {
+        knownPreferenceId = preference.id;
+      }
+      if (!knownPreferenceId || typeof preference?.init_point !== "string" || !preference.init_point.trim()) {
+        throw new Error("Invalid Mercado Pago preference response");
+      }
+      const checkoutUrl = new URL(preference.init_point);
+      if (checkoutUrl.protocol !== "https:" || checkoutUrl.username || checkoutUrl.password) {
+        throw new Error("Invalid Mercado Pago checkout URL");
+      }
+      await completeMercadoPagoPreferenceOperation({
+        operationId, gymId: tenantId, status: "created", preferenceId: knownPreferenceId,
+      });
+    } catch (error) {
+      console.error("[MP PREFERENCE UNCERTAIN]", { gymId: tenantId, operationId, errorName: error instanceof Error ? error.name : "UnknownError" });
+      try {
+        await completeMercadoPagoPreferenceOperation({
+          operationId, gymId: tenantId, status: "requires_review", preferenceId: knownPreferenceId,
+        });
+      } catch (persistenceError) {
+        console.error("[MP PREFERENCE PERSISTENCE ERROR]", { gymId: tenantId, operationId, errorName: persistenceError instanceof Error ? persistenceError.name : "UnknownError" });
+      }
+      return res.status(503).json({ code: "MP_PREFERENCE_REQUIRES_REVIEW", error: "No se pudo confirmar la operación de Mercado Pago. Se requiere verificar su estado." });
+    }
     return res.status(200).json({
-      id: preference.id,
+      id: knownPreferenceId,
       init_point: preference.init_point,
       sandbox_init_point: preference.sandbox_init_point,
       checkout_url: preference.init_point,
       checkout_mode: useTestCredentials ? "test-credentials" : "production",
     });
   } catch (error: any) {
-    console.error("[MP PREFERENCE EXCEPTION]:", error);
+    console.error("[MP PREFERENCE EXCEPTION]:", error instanceof Error ? error.name : "UnknownError");
     return res.status(500).json({
-      error: error?.message || "Error interno del servidor",
+      error: "No se pudo procesar el checkout de Mercado Pago.",
     });
   }
 };
@@ -602,12 +1409,23 @@ export const handleWebhook = async (req: Request, res: Response) => {
 
     if (!signatureCheck.valid) {
   console.warn("[MP WEBHOOK] Firma inválida. Solicitud rechazada.", {
-    reason: signatureCheck.reason,
-    hasSignature: Boolean(req.header("x-signature")),
-    hasRequestId: Boolean(req.header("x-request-id")),
-    hasQueryDataId: Boolean(req.query["data.id"]),
-    hasBodyDataId: Boolean(req.body?.data?.id),
-  });
+  reason: signatureCheck.reason,
+  hasSignature: Boolean(req.header("x-signature")),
+  hasRequestId: Boolean(req.header("x-request-id")),
+  hasQueryDataId: Boolean(req.query["data.id"]),
+  hasBodyDataId: Boolean(req.body?.data?.id),
+
+  // Diagnostico seguro de la estructura recibida.
+  method: req.method,
+  path: req.path,
+  queryKeys: Object.keys(req.query || {}),
+  bodyKeys: Object.keys(req.body || {}),
+  hasLegacyQueryId: Boolean(req.query.id),
+  hasLegacyTopic: Boolean(req.query.topic),
+  hasLegacyResource: Boolean(req.body?.resource),
+  hasLegacyBodyTopic: Boolean(req.body?.topic),
+  contentType: req.header("content-type") || "missing",
+});
 
   return res.status(401).json({
     error: "Firma de webhook inválida.",
@@ -616,6 +1434,87 @@ export const handleWebhook = async (req: Request, res: Response) => {
 
     const { type, data, action, user_id: bodyUserId } = req.body || {};
 
+// ======================================================
+// Procesar notificaciones de Mercado Pago Orders
+// ======================================================
+
+if (
+  type === "order" ||
+  req.query.type === "order" ||
+  String(action || "").startsWith("order.")
+) {
+  const signedOrderId = req.query["data.id"];
+  const mpOrderId = data?.id;
+
+  // Verificar que el identificador del cuerpo coincida
+  // exactamente con el identificador firmado.
+
+  if (
+    typeof mpOrderId !== "string" ||
+    typeof signedOrderId !== "string" ||
+    !/^ORD[A-Z0-9]{1,97}$/.test(mpOrderId) ||
+    signedOrderId !== mpOrderId
+  ) {
+    console.warn("[MP ORDER WEBHOOK]", {
+      reason: "INVALID_ORDER_ID",
+    });
+
+    return res.status(400).json({
+      error: "Identificador de orden inválido.",
+    });
+  }
+
+  // Require an explicitly configured OAuth environment and matching order mode.
+  // Require an explicitly configured OAuth environment
+// and compatible OAuth credentials for Orders.
+const oauthTestMode = process.env.MP_OAUTH_TEST_MODE;
+
+if (
+  (oauthTestMode !== "true" && oauthTestMode !== "false") ||
+  getExpectedLiveMode() !== true
+) {
+  console.warn("[MP ORDER WEBHOOK]", {
+    reason: "ENVIRONMENT_NOT_ALLOWED",
+  });
+
+  return res.status(503).send("ERROR");
+}
+
+  try {
+    console.info("[MP ORDER WEBHOOK RECEIVED]", {
+      mpOrderId,
+      action: String(action || ""),
+    });
+
+    const result = await processMercadoPagoOrder(
+      mpOrderId
+    );
+
+    console.info("[MP ORDER WEBHOOK RESULT]", {
+      mpOrderId,
+      status: result.status,
+      paymentId: result.paymentId,
+    });
+
+    return res.status(200).send("OK");
+
+  } catch (error) {
+    console.error("[MP ORDER WEBHOOK ERROR]", {
+      mpOrderId,
+      code:
+        error instanceof MercadoPagoOrderError
+          ? error.code
+          : "ORDER_PROCESSING_FAILED",
+      errorName:
+        error instanceof Error
+          ? error.name
+          : "UnknownError",
+    });
+
+    // Permitir que Mercado Pago reintente la notificación.
+    return res.status(503).send("ERROR");
+  }
+}
     if (
       !((type === "payment" || String(action || "").startsWith("payment.")) &&
         data?.id)
@@ -656,68 +1555,117 @@ export const handleWebhook = async (req: Request, res: Response) => {
     ).trim();
 
     const testSellerUserId = getTestSellerUserId();
-
     const useTestWebhookCredentials =
-      process.env.MP_USE_TEST_CREDENTIALS === "true" &&
-      !!testTenantId &&
-      !!testSellerUserId &&
-      notificationUserId === testSellerUserId;
+  useTestCredentialsForTenant(testTenantId) &&
+  !!testSellerUserId &&
+  notificationUserId === testSellerUserId;
 
-    let config: {
-      tenant_id: string;
-      access_token: string;
-      mp_user_id: string;
-    } | null = null;
 
-    if (useTestWebhookCredentials) {
-      const testAccessToken = getTestAccessToken();
+let config: {
+  tenant_id: string;
+  access_token: string;
+  mp_user_id: string;
+} | null = null;
 
-      if (!testAccessToken) {
-        console.error(
-          "[MP WEBHOOK] MP_TEST_ACCESS_TOKEN no está configurado."
-        );
+if (useTestWebhookCredentials) {
+  const testAccessToken = getTestAccessToken();
 
-        return res.status(500).send("ERROR");
-      }
+  if (!testAccessToken) {
+    console.error(
+      "[MP WEBHOOK] Credenciales de prueba no configuradas."
+    );
 
-      config = {
-        tenant_id: testTenantId,
-        access_token: testAccessToken,
-        mp_user_id: testSellerUserId,
-      };
-    } else {
-      const configResult = await sql`
-        SELECT tenant_id, access_token, mp_user_id
-        FROM tenant_payment_configs
-        WHERE provider = 'mercadopago'
-          AND mp_user_id = ${notificationUserId}
-        LIMIT 1
-      `;
+    return res.status(500).send("ERROR");
+  }
 
-      const row = configResult[0] as
-        | {
-            tenant_id?: unknown;
-            access_token?: unknown;
-            mp_user_id?: unknown;
-          }
-        | undefined;
+  config = {
+    tenant_id: testTenantId,
+    access_token: testAccessToken,
+    mp_user_id: testSellerUserId,
+  };
 
-      config = row
-        ? {
-            tenant_id: String(row.tenant_id ?? ""),
-            access_token: String(row.access_token ?? ""),
-            mp_user_id: String(row.mp_user_id ?? ""),
-          }
-        : null;
-    }
+} else {
+  const configResult = await sql`
+    SELECT tenant_id, mp_user_id
+    FROM public.tenant_payment_configs
+    WHERE provider = 'mercadopago'
+      AND mp_user_id = ${notificationUserId}
+    LIMIT 2
+  `;
 
-    if (!config?.access_token) {
-      console.warn(
-        "[MP WEBHOOK] No existe configuración para el vendedor."
+  if (configResult.length === 0) {
+    console.warn(
+      "[MP WEBHOOK] No existe configuración para el vendedor."
+    );
+
+    return res.status(200).send("OK");
+  }
+
+  if (configResult.length !== 1) {
+    console.error(
+      "[MP WEBHOOK] Configuración de vendedor ambigua."
+    );
+
+    return res.status(500).send("ERROR");
+  }
+
+  const row = configResult[0];
+
+  const gymId = Number(row.tenant_id);
+  const sellerUserId = String(row.mp_user_id ?? "");
+
+  if (
+    !Number.isSafeInteger(gymId) ||
+    gymId <= 0 ||
+    sellerUserId !== notificationUserId
+  ) {
+    console.error(
+      "[MP WEBHOOK] Configuración de vendedor inválida."
+    );
+
+    return res.status(500).send("ERROR");
+  }
+
+  try {
+    const accessToken =
+      await getMercadoPagoAccessToken(gymId);
+
+    config = {
+      tenant_id: String(gymId),
+      access_token: accessToken,
+      mp_user_id: sellerUserId,
+    };
+
+  } catch (error) {
+    if (error instanceof MercadoPagoTokenError) {
+      console.error(
+        "[MP WEBHOOK TOKEN]",
+        error.code
       );
 
-      return res.status(200).send("OK");
+      return res.status(503).send("ERROR");
     }
+
+    console.error(
+      "[MP WEBHOOK TOKEN]",
+      error instanceof Error
+        ? error.name
+        : "UnknownError"
+    );
+
+    return res.status(500).send("ERROR");
+  }
+}
+
+if (!config?.access_token) {
+  console.error(
+    "[MP WEBHOOK] Credenciales no disponibles."
+  );
+
+  return res.status(500).send("ERROR");
+}
+
+
 
     // Consultar el pago directamente con Mercado Pago.
     const mpRes = await fetch(

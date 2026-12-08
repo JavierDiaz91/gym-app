@@ -7,19 +7,20 @@
     "dev": "ts-node-dev -r dotenv/config src/index.ts",
     "test": "npm run build && node --test tests/*.test.cjs",
     "build": "tsc",
-    "start": "node dist/index.js"
+    "start": "node dist/index.js",
+    "reconcile:mp": "node dist/jobs/mercadopago-reconciliation.job.js"
   },
   "keywords": [],
   "author": "",
   "license": "ISC",
   "type": "commonjs",
   "dependencies": {
+    "@neondatabase/serverless": "^1.0.2",
     "axios": "^1.20.0",
+    "bcryptjs": "^3.0.3",
     "cors": "^2.8.6",
     "dotenv": "^17.4.2",
     "express": "^5.2.1",
-    "@neondatabase/serverless": "^1.0.2",
-    "bcryptjs": "^3.0.3",
     "mercadopago": "^3.6.1"
   },
   "devDependencies": {
