@@ -565,28 +565,28 @@ export async function createMercadoPagoOrder(
       throw new MercadoPagoOrderError("MP_ORDER_CREATION_FAILED", "No se pudo confirmar la creación de la orden.");
     }
     // Persist the remote order identity before requesting
-// additional information from Mercado Pago.
-const [identified] = await sql`
-  UPDATE public.mercadopago_orders
-  SET mp_order_id = ${mpOrderId},
-      updated_at = NOW()
-  WHERE id = ${String(locked.id)}::uuid
-    AND status = 'creating'
-    AND creation_lock_id = ${lockId}::uuid
-    AND payment_id IS NULL
-    AND (
-      mp_order_id IS NULL
-      OR mp_order_id = ${mpOrderId}
-    )
-  RETURNING id
-`;
+    // additional information from Mercado Pago.
+    const [identified] = await sql`
+      UPDATE public.mercadopago_orders
+      SET mp_order_id = ${mpOrderId},
+          updated_at = NOW()
+      WHERE id = ${String(locked.id)}::uuid
+        AND status = 'creating'
+        AND creation_lock_id = ${lockId}::uuid
+        AND payment_id IS NULL
+        AND (
+          mp_order_id IS NULL
+          OR mp_order_id = ${mpOrderId}
+        )
+      RETURNING id
+    `;
 
-if (!identified) {
-  throw new MercadoPagoOrderError(
-    "ORDER_PERSISTENCE_FAILED",
-    "No se pudo guardar el identificador de la orden."
-  );
-}
+    if (!identified) {
+      throw new MercadoPagoOrderError(
+        "ORDER_PERSISTENCE_FAILED",
+        "No se pudo guardar el identificador de la orden."
+      );
+    }
     const remote = await getMercadoPagoOrder(mpOrderId, accessToken);
     const checkoutUrl = String(remote.checkout_url ?? "");
     if (String(remote.user_id ?? "") !== sellerId ||
@@ -664,22 +664,31 @@ export async function processMercadoPagoOrder(
       amount,
       currency,
       status,
-      payment_id
+      payment_id,
+      last_error_code,
+      creation_lock_id,
+      creation_lock_until,
+      creation_attempts
     FROM public.mercadopago_orders
     WHERE mp_order_id = ${mpOrderId}
       AND (${expectedGymId ?? null}::integer IS NULL OR gym_id = ${expectedGymId ?? null}::integer)
     LIMIT 1
   `;
 
-  if (!localOrder || (expectedGymId !== undefined && !["created", "processed"].includes(String(localOrder.status)))) {
-    console.info("[MP ORDER UNKNOWN]", {
-      mpOrderId,
-    });
+  const recoverable =
+    localOrder?.status === "requires_review" &&
+    localOrder.payment_id === null &&
+    localOrder.creation_lock_id === null &&
+    localOrder.creation_lock_until === null &&
+    Number(localOrder.creation_attempts) === 1 &&
+    ["MP_ORDER_QUERY_FAILED", "UNCERTAIN_CREATION"].includes(
+      String(localOrder.last_error_code)
+    );
 
-    return {
-      status: "unknown",
-      paymentId: null,
-    };
+  if (!localOrder ||
+      (!["created", "processed"].includes(String(localOrder.status)) && !recoverable)) {
+    console.info("[MP ORDER UNKNOWN]", { mpOrderId });
+    return { status: "unknown", paymentId: null };
   }
 
   const gymId = Number(localOrder.gym_id);
@@ -799,6 +808,57 @@ export async function processMercadoPagoOrder(
     );
   }
 
+  // Compare-and-set: never overwrite a concurrently changed order.
+  async function recoverLocalOrder(): Promise<void> {
+    const checkoutUrl = String(remoteOrder.checkout_url ?? "");
+    if (!isValidCheckoutUrl(checkoutUrl, mpOrderId)) {
+      throw new MercadoPagoOrderError(
+        "INVALID_MP_ORDER_RESPONSE",
+        "La URL de la orden remota no es válida."
+      );
+    }
+
+    const [recovered] = await sql`
+      UPDATE public.mercadopago_orders AS o
+      SET status = 'created',
+          checkout_url = ${checkoutUrl},
+          mp_status = ${String(remoteOrder.status)},
+          mp_status_detail = ${typeof remoteOrder.status_detail === "string" ? remoteOrder.status_detail : null},
+          last_error_code = NULL,
+          updated_at = NOW()
+      WHERE o.id = ${String(localOrder.id)}::uuid
+        AND o.gym_id = ${gymId}
+        AND o.mp_order_id = ${mpOrderId}
+        AND o.mp_seller_id = ${sellerId}
+        AND o.mp_application_id = ${applicationId}
+        AND o.external_reference = ${String(localOrder.external_reference)}
+        AND o.amount = ${String(localOrder.amount)}::numeric
+        AND o.currency = 'ARS'
+        AND o.status = 'requires_review'
+        AND o.payment_id IS NULL
+        AND o.creation_attempts = 1
+        AND o.creation_lock_id IS NULL
+        AND o.creation_lock_until IS NULL
+        AND o.last_error_code = ${String(localOrder.last_error_code)}
+        AND o.last_error_code IN ('MP_ORDER_QUERY_FAILED', 'UNCERTAIN_CREATION')
+        AND EXISTS (
+          SELECT 1 FROM public.tenant_payment_configs c
+          WHERE c.tenant_id = o.gym_id::text
+            AND c.provider = 'mercadopago'
+            AND c.mp_user_id = o.mp_seller_id
+            AND c.live_mode = true
+            AND c.disconnected_at IS NULL
+        )
+      RETURNING o.id
+    `;
+    if (!recovered) {
+      throw new MercadoPagoOrderError(
+        "ORDER_RECOVERY_CONFLICT",
+        "La orden cambió durante la recuperación."
+      );
+    }
+  }
+
   // ====================================================
   // Procesar únicamente órdenes acreditadas
   // ====================================================
@@ -807,6 +867,9 @@ export async function processMercadoPagoOrder(
     remoteOrder.status !== "processed" ||
     remoteOrder.status_detail !== "accredited"
   ) {
+    if (recoverable && isOrderAvailableForCheckout(remoteOrder)) {
+      await recoverLocalOrder();
+    }
     if (remoteOrder.status === "action_required" &&
         remoteOrder.status_detail === "waiting_retry" &&
         isOrderAvailableForCheckout(remoteOrder)) {
@@ -905,6 +968,10 @@ export async function processMercadoPagoOrder(
   // ====================================================
   // Acreditación atómica en PostgreSQL
   // ====================================================
+
+  if (recoverable) {
+    await recoverLocalOrder();
+  }
 
   const [settlement] = await sql`
     SELECT public.settle_gym_mercadopago_order(
