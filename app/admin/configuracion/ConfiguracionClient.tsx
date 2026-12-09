@@ -11,6 +11,7 @@ import { Label } from "@/components/ui/label";
 import { Switch } from "@/components/ui/switch";
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
 import { QrCode, Copy, Check, Loader2, Plus, Trash2 } from "lucide-react";
+import { toast } from "sonner";
 
 const SETTINGS_URL = "/api/admin/gym-settings";
 
@@ -170,9 +171,10 @@ export default function ConfiguracionClient({ gymId }: { gymId: number }) {
   };
 
   const triggerSuccess = (msg: string) => {
-    setSavedMessage(msg);
-    setTimeout(() => setSavedMessage(null), 3000);
-  };
+  toast.success(msg, {
+    duration: 4000,
+  });
+};
 
   const registerUrl = mounted ? `${baseUrl}/registro?gym=${gymId}` : "";
 
@@ -310,13 +312,6 @@ export default function ConfiguracionClient({ gymId }: { gymId: number }) {
             Administrá la configuración del sistema y accesos de tu sede
           </p>
         </div>
-
-        {savedMessage && (
-          <div role="status" className="bg-green-500/10 border border-green-500/30 text-green-400 px-4 py-2 rounded-xl text-sm font-medium animate-in fade-in flex items-center gap-2">
-            <Check className="w-4 h-4" />
-            {savedMessage}
-          </div>
-        )}
       </div>
 
       <Tabs defaultValue="general" className="space-y-6">
