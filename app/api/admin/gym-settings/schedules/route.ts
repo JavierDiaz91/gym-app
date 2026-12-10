@@ -1,3 +1,4 @@
+
 import { NextResponse } from "next/server";
 import { getSession } from "@/app/actions";
 import { sql } from "@/lib/db";
@@ -6,11 +7,18 @@ export const dynamic = "force-dynamic";
 
 const DAY_GROUPS = ["lun_vie", "sabado", "domingo"] as const;
 
+const MAX_RANGES = 10;
+const MAX_HOLIDAYS = 366;
+
+interface ScheduleRange {
+  openTime: string;
+  closeTime: string;
+}
+
 interface Schedule {
   dayGroup: string;
-  openTime: string | null;
-  closeTime: string | null;
   isClosed: boolean;
+  ranges: ScheduleRange[];
 }
 
 interface Holiday {
@@ -74,7 +82,17 @@ function isValidDate(value: unknown): value is string {
   );
 }
 
-// Cargar horarios y feriados.
+function badRequest(error: string) {
+  return response(
+    {
+      success: false,
+      error,
+    },
+    400
+  );
+}
+
+// Cargar horarios, rangos y feriados.
 export async function GET() {
   try {
     const gymId = await getAuthorizedGymId();
@@ -86,34 +104,56 @@ export async function GET() {
       );
     }
 
-    const [schedules, holidays] = await sql.transaction([
-      sql`
-        SELECT
-          day_group,
-          TO_CHAR(open_time, 'HH24:MI') AS open_time,
-          TO_CHAR(close_time, 'HH24:MI') AS close_time,
-          is_closed
-        FROM public.gym_schedules
-        WHERE gym_id = ${gymId}
-        ORDER BY CASE day_group
-          WHEN 'lun_vie' THEN 1
-          WHEN 'sabado' THEN 2
-          WHEN 'domingo' THEN 3
-          ELSE 4
-        END
-      `,
-      sql`
-        SELECT
-          id,
-          TO_CHAR(holiday_date, 'YYYY-MM-DD') AS fecha,
-          description AS motivo
-        FROM public.gym_holidays
-        WHERE gym_id = ${gymId}
-        ORDER BY holiday_date ASC
-      `,
-    ], {
-      isolationLevel: "RepeatableRead",
-    });
+    const [schedules, holidays] = await sql.transaction(
+      [
+        sql`
+          SELECT
+            s.day_group,
+            s.is_closed,
+            TO_CHAR(s.open_time, 'HH24:MI') AS open_time,
+            TO_CHAR(s.close_time, 'HH24:MI') AS close_time,
+
+            COALESCE(
+              (
+                SELECT jsonb_agg(
+                  jsonb_build_object(
+                    'id', r.id::text,
+                    'openTime', TO_CHAR(r.open_time, 'HH24:MI'),
+                    'closeTime', TO_CHAR(r.close_time, 'HH24:MI')
+                  )
+                  ORDER BY r.open_time, r.close_time
+                )
+                FROM public.gym_schedule_ranges r
+                WHERE r.schedule_id = s.id
+              ),
+              '[]'::jsonb
+            ) AS ranges
+
+          FROM public.gym_schedules s
+          WHERE s.gym_id = ${gymId}
+
+          ORDER BY CASE s.day_group
+            WHEN 'lun_vie' THEN 1
+            WHEN 'sabado' THEN 2
+            WHEN 'domingo' THEN 3
+            ELSE 4
+          END
+        `,
+
+        sql`
+          SELECT
+            id,
+            TO_CHAR(holiday_date, 'YYYY-MM-DD') AS fecha,
+            description AS motivo
+          FROM public.gym_holidays
+          WHERE gym_id = ${gymId}
+          ORDER BY holiday_date ASC
+        `,
+      ],
+      {
+        isolationLevel: "RepeatableRead",
+      }
+    );
 
     return response({
       success: true,
@@ -122,6 +162,7 @@ export async function GET() {
         holidays,
       },
     });
+
   } catch (error) {
     console.error("[gym-settings/schedules][GET]", error);
 
@@ -135,7 +176,7 @@ export async function GET() {
   }
 }
 
-// Guardar horarios y feriados de forma atómica.
+// Guardar horarios multiples y feriados de forma atomica.
 export async function POST(request: Request) {
   try {
     const gymId = await getAuthorizedGymId();
@@ -147,6 +188,7 @@ export async function POST(request: Request) {
       );
     }
 
+    // Validar el origen de la solicitud.
     if (
       request.headers.get("origin") !==
       new URL(request.url).origin
@@ -162,16 +204,12 @@ export async function POST(request: Request) {
     if (
       !body ||
       !Array.isArray(body.schedules) ||
-      body.schedules.length !== 3 ||
+      body.schedules.length !== DAY_GROUPS.length ||
       !Array.isArray(body.holidays) ||
-      body.holidays.length > 366
+      body.holidays.length > MAX_HOLIDAYS
     ) {
-      return response(
-        {
-          success: false,
-          error: "El formato de horarios o feriados es inválido.",
-        },
-        400
+      return badRequest(
+        "El formato de horarios o feriados es inválido."
       );
     }
 
@@ -181,7 +219,7 @@ export async function POST(request: Request) {
     const usedGroups = new Set<string>();
     const usedDates = new Set<string>();
 
-    // Validar horarios semanales.
+    // 1. Validar grupos de horarios.
     for (const item of body.schedules) {
       if (
         !item ||
@@ -189,87 +227,119 @@ export async function POST(request: Request) {
         typeof item.isClosed !== "boolean" ||
         usedGroups.has(item.dayGroup)
       ) {
-        return response(
-          {
-            success: false,
-            error: "Los grupos de horarios son inválidos.",
-          },
-          400
+        return badRequest(
+          "Los grupos de horarios son inválidos o están repetidos."
         );
       }
 
       usedGroups.add(item.dayGroup);
 
+      // Rechazar solicitudes con el formato antiguo.
+      if (!Array.isArray(item.ranges)) {
+        return badRequest(
+          "El formato de rangos es inválido. Actualizá la página."
+        );
+      }
+
+      // Un grupo cerrado no debe contener rangos.
       if (item.isClosed) {
+        if (item.ranges.length !== 0) {
+          return badRequest(
+            "Un día cerrado no puede contener horarios."
+          );
+        }
+
         schedules.push({
           dayGroup: item.dayGroup,
-          openTime: null,
-          closeTime: null,
           isClosed: true,
+          ranges: [],
         });
 
         continue;
       }
 
       if (
-        !isValidTime(item.openTime) ||
-        !isValidTime(item.closeTime) ||
-        item.openTime >= item.closeTime
+        item.ranges.length < 1 ||
+        item.ranges.length > MAX_RANGES
       ) {
-        return response(
-          {
-            success: false,
-            error:
-              "La hora de cierre debe ser posterior a la hora de apertura.",
-          },
-          400
+        return badRequest(
+          `Ingresá entre 1 y ${MAX_RANGES} rangos por grupo de días.`
         );
+      }
+
+      const ranges: ScheduleRange[] = [];
+
+      // 2. Validar cada rango.
+      for (const range of item.ranges) {
+        if (
+          !range ||
+          !isValidTime(range.openTime) ||
+          !isValidTime(range.closeTime)
+        ) {
+          return badRequest(
+            "Ingresá horarios de apertura y cierre válidos."
+          );
+        }
+
+        if (range.openTime >= range.closeTime) {
+          return badRequest(
+            "La hora de cierre debe ser posterior a la hora de apertura."
+          );
+        }
+
+        ranges.push({
+          openTime: range.openTime,
+          closeTime: range.closeTime,
+        });
+      }
+
+      // Ordenar cronologicamente.
+      ranges.sort((a, b) =>
+        a.openTime.localeCompare(b.openTime)
+      );
+
+      // 3. Rechazar rangos superpuestos o duplicados.
+      for (let index = 1; index < ranges.length; index++) {
+        const previous = ranges[index - 1];
+        const current = ranges[index];
+
+        if (current.openTime < previous.closeTime) {
+          return badRequest(
+            "Los rangos horarios no pueden superponerse."
+          );
+        }
       }
 
       schedules.push({
         dayGroup: item.dayGroup,
-        openTime: item.openTime,
-        closeTime: item.closeTime,
         isClosed: false,
+        ranges,
       });
     }
 
-    // Validar feriados y cierres especiales.
+    // 4. Validar feriados y cierres especiales.
     for (const item of body.holidays) {
       if (
         !item ||
         !isValidDate(item.fecha) ||
         typeof item.motivo !== "string"
       ) {
-        return response(
-          {
-            success: false,
-            error: "Ingresá una fecha y un motivo válidos.",
-          },
-          400
+        return badRequest(
+          "Ingresá una fecha y un motivo válidos."
         );
       }
 
       const motivo = item.motivo.trim();
 
       if (!motivo || motivo.length > 255) {
-        return response(
-          {
-            success: false,
-            error:
-              "El motivo debe tener entre 1 y 255 caracteres.",
-          },
-          400
+        return badRequest(
+          "El motivo debe tener entre 1 y 255 caracteres."
         );
       }
 
       if (usedDates.has(item.fecha)) {
-        return response(
-          {
-            success: false,
-            error: `La fecha ${item.fecha} está repetida.`,
-          },
-          400
+        return badRequest(
+          `La fecha ${item.fecha} está repetida.`
         );
       }
 
@@ -281,95 +351,27 @@ export async function POST(request: Request) {
       });
     }
 
-    // Bloquear la fila del gimnasio para serializar
-    // guardados concurrentes del mismo gimnasio.
-    const results = await sql.transaction([
-      sql`
-        SELECT id
-        FROM public.gyms
-        WHERE id = ${gymId}
-        FOR UPDATE
-      `,
+    // 5. Guardar mediante la funcion centralizada.
+    // PostgreSQL valida nuevamente los datos, bloquea
+    // el gimnasio y ejecuta todos los cambios atomicamente.
+    await sql`
+      SELECT public.kivra_save_gym_schedules(
+        ${gymId}::integer,
+        ${JSON.stringify(schedules)}::jsonb,
+        ${JSON.stringify(holidays)}::jsonb
+      )
+    `;
 
-      ...schedules.map((item) => sql`
-        INSERT INTO public.gym_schedules (
-          gym_id,
-          day_group,
-          open_time,
-          close_time,
-          is_closed,
-          updated_at
-        )
-        SELECT
-          id,
-          ${item.dayGroup},
-          ${item.openTime}::time,
-          ${item.closeTime}::time,
-          ${item.isClosed},
-          NOW()
-        FROM public.gyms
-        WHERE id = ${gymId}
-          AND status = 'active'
-        ON CONFLICT (gym_id, day_group)
-        DO UPDATE SET
-          open_time = EXCLUDED.open_time,
-          close_time = EXCLUDED.close_time,
-          is_closed = EXCLUDED.is_closed,
-          updated_at = NOW()
-      `),
+    return response({
+      success: true,
+      message: "Horarios y feriados guardados correctamente.",
+    });
 
-      // Eliminar únicamente las fechas retiradas.
-      sql`
-        DELETE FROM public.gym_holidays
-        WHERE gym_id = ${gymId}
-          AND EXISTS (
-            SELECT 1
-            FROM public.gyms
-            WHERE id = ${gymId}
-              AND status = 'active'
-          )
-          AND NOT EXISTS (
-            SELECT 1
-            FROM jsonb_to_recordset(
-              ${JSON.stringify(holidays)}::jsonb
-            ) AS h(fecha date, motivo text)
-            WHERE h.fecha = gym_holidays.holiday_date
-          )
-      `,
+  } catch (error: unknown) {
+    const message =
+      error instanceof Error ? error.message : "";
 
-      // Insertar nuevas fechas o actualizar sus motivos.
-      sql`
-        INSERT INTO public.gym_holidays (
-          gym_id,
-          holiday_date,
-          description
-        )
-        SELECT
-          g.id,
-          h.fecha,
-          h.motivo
-        FROM public.gyms g
-        CROSS JOIN jsonb_to_recordset(
-          ${JSON.stringify(holidays)}::jsonb
-        ) AS h(fecha date, motivo text)
-        WHERE g.id = ${gymId}
-          AND g.status = 'active'
-        ON CONFLICT (gym_id, holiday_date)
-        DO UPDATE SET
-          description = EXCLUDED.description
-      `,
-
-      sql`
-        SELECT id
-        FROM public.gyms
-        WHERE id = ${gymId}
-          AND status = 'active'
-      `,
-    ]);
-
-    const authorized = results[results.length - 1];
-
-    if (!authorized.length) {
+    if (message === "GYM_NOT_ACTIVE") {
       return response(
         {
           success: false,
@@ -379,11 +381,43 @@ export async function POST(request: Request) {
       );
     }
 
-    return response({
-      success: true,
-      message: "Horarios y feriados guardados correctamente.",
-    });
-  } catch (error) {
+    const validationErrors: Record<string, string> = {
+      INVALID_GYM_ID: "Identificador de gimnasio inválido.",
+      INVALID_SCHEDULES: "Horarios inválidos.",
+      INVALID_SCHEDULE_COUNT: "Deben informarse los tres grupos de días.",
+      INVALID_SCHEDULE: "Horario inválido.",
+      INVALID_DAY_GROUP: "Grupo de días inválido.",
+      DUPLICATE_DAY_GROUP: "Hay grupos de días repetidos.",
+      INVALID_CLOSED_STATUS: "Estado de apertura inválido.",
+      INVALID_RANGES: "Formato de rangos inválido.",
+      CLOSED_DAY_WITH_RANGES: "Un día cerrado no puede tener horarios.",
+      INVALID_RANGE_COUNT: "Ingresá entre 1 y 10 rangos por grupo.",
+      INVALID_RANGE_TIME: "Formato de hora inválido.",
+      INVALID_RANGE_ORDER: "El cierre debe ser posterior a la apertura.",
+      OVERLAPPING_RANGES: "Los rangos horarios no pueden superponerse.",
+      INVALID_HOLIDAYS: "Feriados inválidos.",
+      TOO_MANY_HOLIDAYS: "Se permiten hasta 366 feriados.",
+      INVALID_HOLIDAY: "Fecha o motivo inválido.",
+      INVALID_HOLIDAY_DATE: "Fecha de feriado inválida.",
+      INVALID_HOLIDAY_REASON: "El motivo debe tener entre 1 y 255 caracteres.",
+      DUPLICATE_HOLIDAY: "Hay fechas de feriados repetidas.",
+    };
+
+    if (
+      Object.prototype.hasOwnProperty.call(
+        validationErrors,
+        message
+      )
+    ) {
+      return badRequest(validationErrors[message]);
+    }
+
+    const code = (error as { code?: string } | null)?.code;
+
+    if (code === "22007" || code === "22008") {
+      return badRequest("La fecha ingresada no es válida.");
+    }
+
     console.error("[gym-settings/schedules][POST]", error);
 
     return response(

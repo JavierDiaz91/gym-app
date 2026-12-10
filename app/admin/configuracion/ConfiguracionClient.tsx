@@ -15,12 +15,17 @@ import { toast } from "sonner";
 
 const SETTINGS_URL = "/api/admin/gym-settings";
 
-interface ScheduleItem {
-  day_group: string;
-  open_time?: string;
-  close_time?: string;
-  is_closed?: boolean;
-}
+const DAY_GROUPS = [
+  { key: "lun_vie", label: "Lunes a viernes" },
+  { key: "sabado", label: "Sábado" },
+  { key: "domingo", label: "Domingo" },
+] as const;
+type DayGroup = typeof DAY_GROUPS[number]["key"];
+type RangeUI = { id: string; openTime: string; closeTime: string };
+type DayUI = { isClosed: boolean; ranges: RangeUI[] };
+type ScheduleItem = { day_group: string; is_closed: boolean; ranges: unknown };
+const newRange = (): RangeUI => ({ id: crypto.randomUUID(), openTime: "", closeTime: "" });
+const validTime = (v: unknown): v is string => typeof v === "string" && /^([01]\d|2[0-3]):[0-5]\d$/.test(v);
 
 interface HolidayItem {
   id?: number | string;
@@ -52,8 +57,6 @@ export default function ConfiguracionClient({ gymId }: { gymId: number }) {
   const [loadingHorarios, setLoadingHorarios] = useState<boolean>(false);
   const [loadingNotif, setLoadingNotif] = useState<boolean>(false);
 
-  // Mensaje de éxito global
-  const [savedMessage, setSavedMessage] = useState<string | null>(null);
 
   // Formulario General
   const [generalForm, setGeneralForm] = useState({
@@ -64,17 +67,15 @@ export default function ConfiguracionClient({ gymId }: { gymId: number }) {
   });
 
   // Estado de horarios
-  const [horariosForm, setHorariosForm] = useState({
-    lunVieApertura: "06:00",
-    lunVieCierre: "22:00",
-    lunVieCerrado: false,
-    sabApertura: "07:00",
-    sabCierre: "20:00",
-    sabCerrado: false,
-    domApertura: "08:00",
-    domCierre: "14:00",
-    domCerrado: true,
+  const [horariosForm, setHorariosForm] = useState<Record<DayGroup, DayUI>>({
+    lun_vie: { isClosed: false, ranges: [] },
+    sabado: { isClosed: false, ranges: [] },
+    domingo: { isClosed: true, ranges: [] },
   });
+
+  const updateDay = (key: DayGroup, update: (day: DayUI) => DayUI) => {
+    setHorariosForm(prev => ({ ...prev, [key]: update(prev[key]) }));
+  };
 
   // Estado de feriados
   const [feriados, setFeriados] = useState<FeriadoUI[]>([]);
@@ -132,20 +133,30 @@ export default function ConfiguracionClient({ gymId }: { gymId: number }) {
         if (!active) return;
         const schedules: ScheduleItem[] = result.data.schedules;
         const holidays: HolidayItem[] = result.data.holidays;
-        const lunVie = schedules.find(s => s.day_group === "lun_vie");
-        const sab = schedules.find(s => s.day_group === "sabado");
-        const dom = schedules.find(s => s.day_group === "domingo");
-        setHorariosForm({
-          lunVieApertura: lunVie?.open_time || "06:00",
-          lunVieCierre: lunVie?.close_time || "22:00",
-          lunVieCerrado: lunVie?.is_closed ?? false,
-          sabApertura: sab?.open_time || "07:00",
-          sabCierre: sab?.close_time || "20:00",
-          sabCerrado: sab?.is_closed ?? false,
-          domApertura: dom?.open_time || "08:00",
-          domCierre: dom?.close_time || "14:00",
-          domCerrado: dom?.is_closed ?? true,
-        });
+        const next = {} as Record<DayGroup, DayUI>;
+        for (const { key, label } of DAY_GROUPS) {
+          const item = schedules.find(s => s.day_group === key);
+          if (!item) {
+            next[key] = { isClosed: key === "domingo", ranges: key === "domingo" ? [] : [newRange()] };
+            continue;
+          }
+          if (!Array.isArray(item.ranges) || typeof item.is_closed !== "boolean") {
+            throw new Error(`Formato de horarios incompatible: ${label}.`);
+          }
+          const ranges = item.ranges.map(r => {
+            const openTime = r?.open_time ?? r?.openTime;
+            const closeTime = r?.close_time ?? r?.closeTime;
+            if (!validTime(openTime) || !validTime(closeTime) || openTime >= closeTime) {
+              throw new Error(`Rango inválido en ${label}.`);
+            }
+            return { id: crypto.randomUUID(), openTime, closeTime };
+          });
+          if ((item.is_closed && ranges.length) || (!item.is_closed && !ranges.length) || ranges.length > 10) {
+            throw new Error(`Horarios inconsistentes en ${label}.`);
+          }
+          next[key] = { isClosed: item.is_closed, ranges: ranges.sort((a,b) => a.openTime.localeCompare(b.openTime)) };
+        }
+        setHorariosForm(next);
         setFeriados(holidays.map(h => ({ id: String(h.id ?? crypto.randomUUID()), fecha: h.fecha ?? "", motivo: h.motivo ?? "" })));
         setHorariosReady(true);
       } catch (error) {
@@ -171,10 +182,8 @@ export default function ConfiguracionClient({ gymId }: { gymId: number }) {
   };
 
   const triggerSuccess = (msg: string) => {
-  toast.success(msg, {
-    duration: 4000,
-  });
-};
+    toast.success(msg, { duration: 4000 });
+  };
 
   const registerUrl = mounted ? `${baseUrl}/registro?gym=${gymId}` : "";
 
@@ -195,7 +204,6 @@ export default function ConfiguracionClient({ gymId }: { gymId: number }) {
     if (!generalReady || loadingGeneral) return;
     setLoadingGeneral(true);
     setGeneralError("");
-    setSavedMessage(null);
     try {
       const res = await fetch(SETTINGS_URL, {
         method: "PUT",
@@ -224,32 +232,20 @@ export default function ConfiguracionClient({ gymId }: { gymId: number }) {
     if (!horariosReady || loadingHorarios) return;
     setLoadingHorarios(true);
     setHorariosError("");
-    setSavedMessage(null);
 
     try {
-      const payload = {
-        schedules: [
-          {
-            dayGroup: "lun_vie",
-            openTime: horariosForm.lunVieApertura,
-            closeTime: horariosForm.lunVieCierre,
-            isClosed: horariosForm.lunVieCerrado,
-          },
-          {
-            dayGroup: "sabado",
-            openTime: horariosForm.sabApertura,
-            closeTime: horariosForm.sabCierre,
-            isClosed: horariosForm.sabCerrado,
-          },
-          {
-            dayGroup: "domingo",
-            openTime: horariosForm.domApertura,
-            closeTime: horariosForm.domCierre,
-            isClosed: horariosForm.domCerrado,
-          },
-        ],
-        holidays: feriados.map(({ fecha, motivo }) => ({ fecha, motivo })),
-      };
+      const schedules = DAY_GROUPS.map(({ key, label }) => {
+        const day = horariosForm[key];
+        const ranges = day.isClosed ? [] : day.ranges.map(({ openTime, closeTime }) => ({ openTime, closeTime })).sort((a,b) => a.openTime.localeCompare(b.openTime));
+        if (!day.isClosed && (ranges.length < 1 || ranges.length > 10)) throw new Error(`${label}: ingresá entre 1 y 10 rangos.`);
+        for (let i = 0; i < ranges.length; i++) {
+          const r = ranges[i];
+          if (!validTime(r.openTime) || !validTime(r.closeTime) || r.openTime >= r.closeTime) throw new Error(`${label}: completá un rango válido; el cierre debe ser posterior a la apertura.`);
+          if (i > 0 && ranges[i-1].closeTime > r.openTime) throw new Error(`${label}: los rangos no pueden superponerse.`);
+        }
+        return { dayGroup: key, isClosed: day.isClosed, ranges };
+      });
+      const payload = { schedules, holidays: feriados.map(({ fecha, motivo }) => ({ fecha, motivo })) };
 
       const res = await fetch(`${SETTINGS_URL}/schedules`, {
         method: "POST",
@@ -467,7 +463,7 @@ export default function ConfiguracionClient({ gymId }: { gymId: number }) {
             <CardHeader>
               <CardTitle className="text-white">Horarios de Operación y Feriados</CardTitle>
               <CardDescription className="text-gray-400">
-                Define los horarios de apertura y los días festivos o cierres especiales para notificar a los socios.
+                Configurá los horarios de apertura y los cierres especiales que podrán consultar los socios.
               </CardDescription>
             </CardHeader>
             <CardContent className="space-y-8">
@@ -478,83 +474,34 @@ export default function ConfiguracionClient({ gymId }: { gymId: number }) {
                 <div className="space-y-4">
                   <h3 className="text-sm font-semibold text-gray-400 uppercase tracking-wider">Horarios Semanales</h3>
 
-                  {/* Lunes a Viernes */}
-                  <div className="grid grid-cols-1 sm:grid-cols-4 gap-4 items-center bg-[#0d0f12] p-3 rounded-xl border border-gray-800">
-                    <Label className="text-gray-200 font-medium">Lunes a Viernes</Label>
-                    <Input
-                      type="time"
-                      value={horariosForm.lunVieApertura}
-                      onChange={(e) => setHorariosForm({ ...horariosForm, lunVieApertura: e.target.value })}
-                      disabled={horariosForm.lunVieCerrado}
-                      className="bg-[#14171d] border-gray-800 text-white disabled:opacity-40"
-                    />
-                    <Input
-                      type="time"
-                      value={horariosForm.lunVieCierre}
-                      onChange={(e) => setHorariosForm({ ...horariosForm, lunVieCierre: e.target.value })}
-                      disabled={horariosForm.lunVieCerrado}
-                      className="bg-[#14171d] border-gray-800 text-white disabled:opacity-40"
-                    />
-                    <div className="flex items-center gap-2 justify-end sm:justify-start">
-                      <Switch
-                        checked={horariosForm.lunVieCerrado}
-                        onCheckedChange={(checked) => setHorariosForm({ ...horariosForm, lunVieCerrado: checked })}
-                      />
-                      <span className="text-xs text-gray-400">{horariosForm.lunVieCerrado ? "Cerrado" : "Abierto"}</span>
-                    </div>
-                  </div>
-
-                  {/* Sábado */}
-                  <div className="grid grid-cols-1 sm:grid-cols-4 gap-4 items-center bg-[#0d0f12] p-3 rounded-xl border border-gray-800">
-                    <Label className="text-gray-200 font-medium">Sábado</Label>
-                    <Input
-                      type="time"
-                      value={horariosForm.sabApertura}
-                      onChange={(e) => setHorariosForm({ ...horariosForm, sabApertura: e.target.value })}
-                      disabled={horariosForm.sabCerrado}
-                      className="bg-[#14171d] border-gray-800 text-white disabled:opacity-40"
-                    />
-                    <Input
-                      type="time"
-                      value={horariosForm.sabCierre}
-                      onChange={(e) => setHorariosForm({ ...horariosForm, sabCierre: e.target.value })}
-                      disabled={horariosForm.sabCerrado}
-                      className="bg-[#14171d] border-gray-800 text-white disabled:opacity-40"
-                    />
-                    <div className="flex items-center gap-2 justify-end sm:justify-start">
-                      <Switch
-                        checked={horariosForm.sabCerrado}
-                        onCheckedChange={(checked) => setHorariosForm({ ...horariosForm, sabCerrado: checked })}
-                      />
-                      <span className="text-xs text-gray-400">{horariosForm.sabCerrado ? "Cerrado" : "Abierto"}</span>
-                    </div>
-                  </div>
-
-                  {/* Domingo */}
-                  <div className="grid grid-cols-1 sm:grid-cols-4 gap-4 items-center bg-[#0d0f12] p-3 rounded-xl border border-gray-800">
-                    <Label className="text-gray-200 font-medium">Domingo</Label>
-                    <Input
-                      type="time"
-                      value={horariosForm.domApertura}
-                      onChange={(e) => setHorariosForm({ ...horariosForm, domApertura: e.target.value })}
-                      disabled={horariosForm.domCerrado}
-                      className="bg-[#14171d] border-gray-800 text-white disabled:opacity-40"
-                    />
-                    <Input
-                      type="time"
-                      value={horariosForm.domCierre}
-                      onChange={(e) => setHorariosForm({ ...horariosForm, domCierre: e.target.value })}
-                      disabled={horariosForm.domCerrado}
-                      className="bg-[#14171d] border-gray-800 text-white disabled:opacity-40"
-                    />
-                    <div className="flex items-center gap-2 justify-end sm:justify-start">
-                      <Switch
-                        checked={horariosForm.domCerrado}
-                        onCheckedChange={(checked) => setHorariosForm({ ...horariosForm, domCerrado: checked })}
-                      />
-                      <span className="text-xs text-gray-400">{horariosForm.domCerrado ? "Cerrado" : "Abierto"}</span>
-                    </div>
-                  </div>
+                  {DAY_GROUPS.map(({ key, label }) => {
+                    const day = horariosForm[key];
+                    return (
+                      <div key={key} className="space-y-3 bg-[#0d0f12] p-4 rounded-xl border border-gray-800">
+                        <div className="flex flex-wrap items-center justify-between gap-3">
+                          <Label className="text-gray-200 font-medium">{label}</Label>
+                          <div className="flex items-center gap-2">
+                            <Switch aria-label={`Cerrar ${label}`} checked={day.isClosed} onCheckedChange={checked => updateDay(key, d => ({ isClosed: checked, ranges: !checked && !d.ranges.length ? [newRange()] : d.ranges }))} />
+                            <span className="text-xs text-gray-400">{day.isClosed ? "Cerrado" : "Abierto"}</span>
+                          </div>
+                        </div>
+                        {day.isClosed ? <p className="text-sm text-gray-500">El gimnasio permanece cerrado.</p> : <>
+                          {day.ranges.map((range, index) => (
+                            <div key={range.id} className="grid grid-cols-[minmax(0,1fr)_minmax(0,1fr)_auto] gap-2 items-end">
+                              {([ ["openTime", "Apertura"], ["closeTime", "Cierre"] ] as const).map(([field, title]) => (
+                                <div key={field} className="min-w-0 space-y-1">
+                                  <Label htmlFor={`${range.id}-${field}`} className="text-xs text-gray-400">{title}</Label>
+                                  <Input id={`${range.id}-${field}`} type="time" required value={range[field]} className="min-w-0 bg-[#14171d] border-gray-800 text-white" onChange={e => { const value = e.target.value; updateDay(key, d => ({ ...d, ranges: d.ranges.map(r => r.id === range.id ? { ...r, [field]: value } : r) })); }} />
+                                </div>
+                              ))}
+                              <Button type="button" variant="ghost" disabled={day.ranges.length <= 1} aria-label={`Eliminar rango ${index + 1} de ${label}`} onClick={() => updateDay(key, d => ({ ...d, ranges: d.ranges.filter(r => r.id !== range.id) }))} className="text-red-400 hover:bg-red-500/10"><Trash2 className="w-4 h-4" /></Button>
+                            </div>
+                          ))}
+                          <Button type="button" variant="outline" disabled={day.ranges.length >= 10} onClick={() => updateDay(key, d => ({ ...d, ranges: [...d.ranges, newRange()] }))} className="border-gray-800 text-primary gap-2"><Plus className="w-4 h-4" /> Agregar rango horario</Button>
+                        </>}
+                      </div>
+                    );
+                  })}
                 </div>
 
                 {/* Cierres Especiales / Feriados */}
@@ -562,7 +509,7 @@ export default function ConfiguracionClient({ gymId }: { gymId: number }) {
                   <div className="flex flex-wrap items-center justify-between gap-2">
                     <div>
                       <h3 className="text-sm font-semibold text-gray-400 uppercase tracking-wider">Feriados y Cierres Especiales</h3>
-                      <p className="text-xs text-gray-500">Se mostrarán avisos automáticos en la app de los alumnos.</p>
+                      <p className="text-xs text-gray-500">Los alumnos podrán consultar estas fechas en Horarios.</p>
                     </div>
                     <Button
                       type="button"

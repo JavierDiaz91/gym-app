@@ -1,4 +1,3 @@
-
 import {
   Card,
   CardContent,
@@ -26,6 +25,26 @@ const dayGroups = [
   { key: "sabado", label: "Sábados" },
   { key: "domingo", label: "Domingos" },
 ] as const;
+
+interface ScheduleRange {
+  openTime: string;
+  closeTime: string;
+}
+
+function getValidRanges(value: unknown): ScheduleRange[] {
+  if (!value || typeof value !== "object") return [];
+  const schedule = value as { is_closed?: unknown; ranges?: unknown };
+  if (schedule.is_closed !== false || !Array.isArray(schedule.ranges)) return [];
+  const timePattern = /^([01]\d|2[0-3]):[0-5]\d$/;
+  const ranges = schedule.ranges;
+  if (!ranges.length || ranges.length > 10 || !ranges.every((r): r is ScheduleRange =>
+    r != null && typeof r.openTime === "string" && typeof r.closeTime === "string" &&
+    timePattern.test(r.openTime) && timePattern.test(r.closeTime) && r.openTime < r.closeTime
+  )) return [];
+  const sorted = [...ranges].sort((a, b) => a.openTime.localeCompare(b.openTime));
+  if (sorted.some((r, i) => i > 0 && r.openTime < sorted[i - 1].closeTime)) return [];
+  return sorted;
+}
 
 function formatDate(value: string) {
   return new Date(`${value}T12:00:00Z`).toLocaleDateString(
@@ -89,12 +108,20 @@ export default async function HorariosPage() {
       [
         sql`
           SELECT
-            day_group,
-            TO_CHAR(open_time, 'HH24:MI') AS open_time,
-            TO_CHAR(close_time, 'HH24:MI') AS close_time,
-            is_closed
-          FROM public.gym_schedules
-          WHERE gym_id = ${gymId}
+            s.day_group,
+            s.is_closed,
+            COALESCE((
+              SELECT jsonb_agg(
+                jsonb_build_object(
+                  'openTime', TO_CHAR(r.open_time, 'HH24:MI'),
+                  'closeTime', TO_CHAR(r.close_time, 'HH24:MI')
+                ) ORDER BY r.open_time, r.close_time
+              )
+              FROM public.gym_schedule_ranges r
+              WHERE r.schedule_id = s.id
+            ), '[]'::jsonb) AS ranges
+          FROM public.gym_schedules s
+          WHERE s.gym_id = ${gymId}
         `,
         sql`
           SELECT
@@ -141,17 +168,15 @@ export default async function HorariosPage() {
     (h) => h.fecha === clock.today
   );
 
-  const hasValidSchedule =
-    todaySchedule?.is_closed === false &&
-    typeof todaySchedule.open_time === "string" &&
-    typeof todaySchedule.close_time === "string" &&
-    todaySchedule.open_time < todaySchedule.close_time;
+  const todayRanges = getValidRanges(todaySchedule);
+  const hasValidSchedule = todayRanges.length > 0;
 
   const isOpen =
     !todayHoliday &&
-    hasValidSchedule &&
-    clock.current_time >= todaySchedule!.open_time &&
-    clock.current_time < todaySchedule!.close_time;
+    todayRanges.some((range) =>
+      clock.current_time >= range.openTime &&
+      clock.current_time < range.closeTime
+    );
 
   const statusKnown =
     Boolean(todayHoliday) ||
@@ -243,11 +268,7 @@ export default async function HorariosPage() {
 
               const isToday = group.key === todayGroup;
 
-              const validHours =
-                schedule?.is_closed === false &&
-                typeof schedule.open_time === "string" &&
-                typeof schedule.close_time === "string" &&
-                schedule.open_time < schedule.close_time;
+              const ranges = getValidRanges(schedule);
 
               return (
                 <div
@@ -271,19 +292,19 @@ export default async function HorariosPage() {
                     )}
                   </div>
 
-                  <span
-                    className={`text-sm font-medium ${
-                      schedule?.is_closed === true
-                        ? "text-red-500"
-                        : "text-muted-foreground"
-                    }`}
-                  >
-                    {schedule?.is_closed === true
-                      ? "Cerrado"
-                      : validHours
-                        ? `${schedule!.open_time} – ${schedule!.close_time}`
-                        : "No informado"}
-                  </span>
+                  <div className="flex flex-col gap-1 text-sm font-medium sm:text-right">
+                    {schedule?.is_closed === true ? (
+                      <span className="text-red-500">Cerrado</span>
+                    ) : ranges.length > 0 ? (
+                      ranges.map((range) => (
+                        <span key={`${range.openTime}-${range.closeTime}`} className="text-muted-foreground whitespace-nowrap">
+                          {range.openTime} – {range.closeTime}
+                        </span>
+                      ))
+                    ) : (
+                      <span className="text-muted-foreground">No informado</span>
+                    )}
+                  </div>
                 </div>
               );
             })}
