@@ -128,20 +128,95 @@ export class GymsController {
   }
 
   static async saveSchedules(req: Request, res: Response) {
-    try {
-      const { id } = req.params;
-      const { schedules, holidays } = req.body;
+  try {
+    const gymId = Number(req.params.id);
+    const { schedules, holidays } = req.body ?? {};
 
-      if (!schedules || !Array.isArray(schedules)) {
-        return res.status(400).json({ success: false, error: 'El formato de los horarios es inválido' });
-      }
-
-      const result = await saveGymSchedulesAndHolidays(Number(id), schedules, holidays || []);
-
-      return res.json({ success: true, data: result });
-    } catch (error: any) {
-      console.error("Error en saveSchedules:", error);
-      return res.status(500).json({ success: false, error: error.message });
+    if (!Number.isSafeInteger(gymId) || gymId <= 0) {
+      return res.status(400).json({
+        success: false,
+        error: "Identificador de gimnasio inválido.",
+      });
     }
+
+    if (
+      !Array.isArray(schedules) ||
+      schedules.length !== 3 ||
+      !Array.isArray(holidays) ||
+      holidays.length > 366
+    ) {
+      return res.status(400).json({
+        success: false,
+        error: "El formato de horarios o feriados es inválido.",
+      });
+    }
+
+    const result = await saveGymSchedulesAndHolidays(
+      gymId,
+      schedules,
+      holidays
+    );
+
+    return res.json({
+      success: true,
+      data: result,
+    });
+
+  } catch (error: unknown) {
+    const message =
+      error instanceof Error ? error.message : "";
+
+    const validationErrors: Record<string, string> = {
+      INVALID_GYM_ID: "Identificador de gimnasio inválido.",
+      INVALID_SCHEDULES: "Horarios inválidos.",
+      INVALID_SCHEDULE_COUNT: "Deben informarse los tres grupos de días.",
+      INVALID_SCHEDULE: "Horario inválido.",
+      INVALID_DAY_GROUP: "Grupo de días inválido.",
+      DUPLICATE_DAY_GROUP: "Hay grupos de días repetidos.",
+      INVALID_CLOSED_STATUS: "Estado de apertura inválido.",
+      INVALID_RANGES: "Formato de rangos inválido.",
+      CLOSED_DAY_WITH_RANGES: "Un día cerrado no puede tener horarios.",
+      INVALID_RANGE_COUNT: "Ingresá entre 1 y 10 rangos por grupo.",
+      INVALID_RANGE_TIME: "Formato de hora inválido.",
+      INVALID_RANGE_ORDER: "El cierre debe ser posterior a la apertura.",
+      OVERLAPPING_RANGES: "Los rangos horarios no pueden superponerse.",
+      INVALID_HOLIDAYS: "Feriados inválidos.",
+      TOO_MANY_HOLIDAYS: "Se permiten hasta 366 feriados.",
+      INVALID_HOLIDAY: "Fecha o motivo inválido.",
+      INVALID_HOLIDAY_DATE: "Fecha de feriado inválida.",
+      INVALID_HOLIDAY_REASON: "El motivo debe tener entre 1 y 255 caracteres.",
+      DUPLICATE_HOLIDAY: "Hay fechas de feriados repetidas.",
+    };
+
+    if (message === "GYM_NOT_ACTIVE") {
+      return res.status(403).json({
+        success: false,
+        error: "El gimnasio no se encuentra activo.",
+      });
+    }
+
+    if (Object.prototype.hasOwnProperty.call(validationErrors, message)) {
+      return res.status(400).json({
+        success: false,
+        error: validationErrors[message],
+      });
+    }
+
+    const code = (error as { code?: string } | null)?.code;
+
+    if (code === "22007" || code === "22008") {
+      return res.status(400).json({
+        success: false,
+        error: "La fecha ingresada no es válida.",
+      });
+    }
+
+    console.error("Error en saveSchedules:", error);
+
+    return res.status(500).json({
+      success: false,
+      error: "No se pudieron guardar los horarios y feriados.",
+    });
   }
+}
 }

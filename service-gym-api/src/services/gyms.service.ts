@@ -11,11 +11,15 @@ export interface CreateGymInput {
   adminLastName?: string;
 }
 
+export interface ScheduleRange {
+  openTime: string;
+  closeTime: string;
+}
+
 export interface ScheduleItem {
   dayGroup: string;
-  openTime: string | null;
-  closeTime: string | null;
   isClosed: boolean;
+  ranges: ScheduleRange[];
 }
 
 export interface HolidayItem {
@@ -113,21 +117,73 @@ export async function toggleGymStatus(gymId: number, status: string) {
   return updated || null;
 }
 
-export async function getGymSchedulesAndHolidays(gymId: number) {
-  const schedules = await sql`
-    SELECT day_group, open_time, close_time, is_closed 
-    FROM gym_schedules 
-    WHERE gym_id = ${Number(gymId)}
+export async function getGymSchedulesAndHolidays(
+  gymId: number
+) {
+  if (!Number.isSafeInteger(gymId) || gymId <= 0) {
+    throw new Error("INVALID_GYM_ID");
+  }
+
+  const [data] = await sql`
+    SELECT
+      COALESCE(
+        (
+          SELECT jsonb_agg(
+            jsonb_build_object(
+              'day_group', s.day_group,
+              'is_closed', s.is_closed,
+              'open_time', TO_CHAR(s.open_time, 'HH24:MI'),
+              'close_time', TO_CHAR(s.close_time, 'HH24:MI'),
+              'ranges', COALESCE(
+                (
+                  SELECT jsonb_agg(
+                    jsonb_build_object(
+                      'id', r.id::text,
+                      'openTime', TO_CHAR(r.open_time, 'HH24:MI'),
+                      'closeTime', TO_CHAR(r.close_time, 'HH24:MI')
+                    )
+                    ORDER BY r.open_time, r.close_time
+                  )
+                  FROM public.gym_schedule_ranges r
+                  WHERE r.schedule_id = s.id
+                ),
+                '[]'::jsonb
+              )
+            )
+            ORDER BY CASE s.day_group
+              WHEN 'lun_vie' THEN 1
+              WHEN 'sabado' THEN 2
+              WHEN 'domingo' THEN 3
+              ELSE 4
+            END
+          )
+          FROM public.gym_schedules s
+          WHERE s.gym_id = ${gymId}
+        ),
+        '[]'::jsonb
+      ) AS schedules,
+
+      COALESCE(
+        (
+          SELECT jsonb_agg(
+            jsonb_build_object(
+              'id', h.id,
+              'fecha', TO_CHAR(h.holiday_date, 'YYYY-MM-DD'),
+              'motivo', h.description
+            )
+            ORDER BY h.holiday_date
+          )
+          FROM public.gym_holidays h
+          WHERE h.gym_id = ${gymId}
+        ),
+        '[]'::jsonb
+      ) AS holidays
   `;
 
-  const holidays = await sql`
-    SELECT id, holiday_date AS fecha, description AS motivo 
-    FROM gym_holidays 
-    WHERE gym_id = ${Number(gymId)}
-    ORDER BY holiday_date ASC
-  `;
-
-  return { schedules, holidays };
+  return {
+    schedules: data?.schedules ?? [],
+    holidays: data?.holidays ?? [],
+  };
 }
 
 export async function saveGymSchedulesAndHolidays(
@@ -135,42 +191,17 @@ export async function saveGymSchedulesAndHolidays(
   schedules: ScheduleItem[],
   holidays: HolidayItem[]
 ) {
-  const parsedGymId = Number(gymId);
-
-  // 1. Insertar o Actualizar los horarios semanales (Upsert)
-  for (const item of schedules) {
-    const open = item.isClosed ? null : item.openTime;
-    const close = item.isClosed ? null : item.closeTime;
-
-    await sql`
-      INSERT INTO gym_schedules (gym_id, day_group, open_time, close_time, is_closed, updated_at)
-      VALUES (${parsedGymId}, ${item.dayGroup}, ${open}, ${close}, ${item.isClosed}, NOW())
-      ON CONFLICT (gym_id, day_group) 
-      DO UPDATE SET
-        open_time = EXCLUDED.open_time,
-        close_time = EXCLUDED.close_time,
-        is_closed = EXCLUDED.is_closed,
-        updated_at = NOW()
-    `;
+  if (!Number.isSafeInteger(gymId) || gymId <= 0) {
+    throw new Error("INVALID_GYM_ID");
   }
 
-  // 2. Reemplazar cierres especiales/feriados
   await sql`
-    DELETE FROM gym_holidays 
-    WHERE gym_id = ${parsedGymId}
+    SELECT public.kivra_save_gym_schedules(
+      ${gymId}::integer,
+      ${JSON.stringify(schedules)}::jsonb,
+      ${JSON.stringify(holidays)}::jsonb
+    )
   `;
-
-  if (holidays.length > 0) {
-    for (const h of holidays) {
-      if (h.fecha && h.motivo) {
-        await sql`
-          INSERT INTO gym_holidays (gym_id, holiday_date, description)
-          VALUES (${parsedGymId}, ${h.fecha}, ${h.motivo})
-          ON CONFLICT (gym_id, holiday_date) DO NOTHING
-        `;
-      }
-    }
-  }
 
   return { success: true };
 }
