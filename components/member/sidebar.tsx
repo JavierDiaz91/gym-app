@@ -10,7 +10,8 @@ import {
   User, 
   LogOut, 
   Menu,
-  X 
+  X ,
+  Clock
 } from "lucide-react";
 import { logoutUser } from "@/app/actions";
 
@@ -29,6 +30,7 @@ const navigation = [
   { name: "Mi Rutina", href: "/miembro", icon: Dumbbell },
   { name: "Mis clases", href: "/miembro/clases", icon: CalendarDays },
   { name: "Historial", href: "/miembro/historial", icon: History },
+  { name: "Horarios", href: "/miembro/horarios", icon: Clock },
   { name: "Mi Perfil", href: "/miembro/perfil", icon: User },
 ];
 
