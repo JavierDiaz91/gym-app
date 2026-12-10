@@ -1,5 +1,6 @@
 "use client";
 
+
 import { useState, useEffect, useTransition } from "react";
 import { useRouter } from "next/navigation";
 import { Button } from "@/components/ui/button";
@@ -129,7 +130,7 @@ export function MemberActions({ member, memberships: initialMemberships = [] }: 
   };
 
   return (
-    <div className="flex items-center gap-2">
+    <div className="flex flex-wrap items-center gap-2">
       {/* Modal Editar */}
       <Dialog open={isOpen} onOpenChange={setIsOpen}>
         <DialogTrigger asChild>
@@ -137,7 +138,7 @@ export function MemberActions({ member, memberships: initialMemberships = [] }: 
             <Pencil className="w-4 h-4" /> Editar
           </Button>
         </DialogTrigger>
-        <DialogContent className="sm:max-w-[425px]">
+        <DialogContent className="max-h-[85dvh] overflow-y-auto sm:max-w-[480px]">
           <form onSubmit={handleEditSubmit}>
             <DialogHeader>
               <DialogTitle>Editar datos del miembro</DialogTitle>
@@ -220,7 +221,7 @@ export function MemberActions({ member, memberships: initialMemberships = [] }: 
             <CreditCard className="w-4 h-4" /> Renovar membresía
           </Button>
         </DialogTrigger>
-        <DialogContent className="sm:max-w-[425px]">
+        <DialogContent className="max-h-[85dvh] overflow-y-auto sm:max-w-[480px]">
           <form onSubmit={(event) => {
             event.preventDefault();
             const planId = Number(renewPlanId);
@@ -277,7 +278,7 @@ export function MemberActions({ member, memberships: initialMemberships = [] }: 
           size="sm"
           disabled={isPending}
           onClick={() => handleStatusChange("suspended")}
-          className="text-amber-600 border-amber-200 hover:bg-amber-50"
+          className="text-warning border-warning/30 hover:bg-warning/10"
         >
           <PauseCircle className="w-4 h-4 mr-1.5" /> Suspender
         </Button>
@@ -287,7 +288,7 @@ export function MemberActions({ member, memberships: initialMemberships = [] }: 
           size="sm"
           disabled={isPending}
           onClick={() => handleStatusChange("active")}
-          className="text-emerald-600 border-emerald-200 hover:bg-emerald-50"
+          className="text-success border-success/30 hover:bg-success/10"
         >
           <UserCheck className="w-4 h-4 mr-1.5" /> Reactivar
         </Button>
@@ -299,7 +300,7 @@ export function MemberActions({ member, memberships: initialMemberships = [] }: 
         size="sm"
         disabled={isPending}
         onClick={handleDelete}
-        className="text-red-600 border-red-200 hover:bg-red-50"
+        className="text-destructive border-destructive/30 hover:bg-destructive/10"
       >
         <Trash2 className="w-4 h-4 mr-1.5" /> Eliminar
       </Button>
