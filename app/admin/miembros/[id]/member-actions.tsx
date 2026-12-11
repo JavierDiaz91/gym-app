@@ -37,9 +37,10 @@ interface TrainerOption { id: number; first_name: string; last_name: string; is_
 interface MemberActionsProps {
   member: Member;
   memberships?: MembershipOption[];
+  section?: "primary" | "administrative";
 }
 
-export function MemberActions({ member, memberships: initialMemberships = [] }: MemberActionsProps) {
+export function MemberActions({ member, memberships: initialMemberships = [], section = "primary" }: MemberActionsProps) {
   const router = useRouter();
   const [isPending, startTransition] = useTransition();
   const [isOpen, setIsOpen] = useState(false);
@@ -49,15 +50,23 @@ export function MemberActions({ member, memberships: initialMemberships = [] }: 
   const [trainerId, setTrainerId] = useState(String(member.trainer_id ?? ""));
   const [membershipsList, setMembershipsList] = useState<MembershipOption[]>(initialMemberships);
 
-  const [formData, setFormData] = useState({
+  const initialForm = () => ({
     first_name: member.first_name || "",
     last_name: member.last_name || "",
     email: member.email || "",
     phone: member.phone || "",
+    dni: member.dni || "",
+    date_of_birth: member.date_of_birth ? new Date(member.date_of_birth).toISOString().slice(0, 10) : "",
+    gender: member.gender || "",
+    address: member.address || "",
+    emergency_contact: member.emergency_contact || "",
+    emergency_phone: member.emergency_phone || "",
   });
+  const [formData, setFormData] = useState(initialForm);
+  const [editError, setEditError] = useState("");
 
   useEffect(() => {
-  if (isOpen || isRenewOpen) {
+  if (isRenewOpen) {
     const fetchMemberships = async () => {
       try {
         const plans = await getMembershipPlans();
@@ -73,7 +82,7 @@ export function MemberActions({ member, memberships: initialMemberships = [] }: 
 
     fetchMemberships();
   }
-}, [isOpen, isRenewOpen, member]);
+}, [isRenewOpen, member.id]);
 
   useEffect(() => {
     if (!isOpen) return;
@@ -109,99 +118,83 @@ export function MemberActions({ member, memberships: initialMemberships = [] }: 
   const handleEditSubmit = (e: React.FormEvent) => {
     e.preventDefault();
     startTransition(async () => {
-      // 1. Guardar todos los datos (personales + membresía) en una sola Server Action
+      setEditError("");
       const res = await updateMemberAction(member.id, {
-        first_name: formData.first_name,
-        last_name: formData.last_name,
-        email: formData.email,
-        phone: formData.phone,
+        ...formData,
       });
 
       if (res?.success) {
         const selected = trainerId ? Number(trainerId) : null;
-        const assigned = await setMemberTrainerFromAdmin(member.id, selected);
-        if (!assigned.success) { alert(assigned.error || "No se pudo asignar el entrenador"); return; }
+        if (String(selected ?? "") !== String(member.trainer_id ?? "")) {
+          const assigned = await setMemberTrainerFromAdmin(member.id, selected);
+          if (!assigned.success) {
+            setEditError("Datos personales guardados. No se pudo cambiar el entrenador: " + (assigned.error || "Intentá nuevamente."));
+            router.refresh();
+            return;
+          }
+        }
         setIsOpen(false);
         router.refresh();
       } else {
-        alert(res?.error || "Error al guardar cambios");
+        setEditError(res?.error || "Error al guardar cambios");
       }
     });
   };
 
   return (
     <div className="flex flex-wrap items-center gap-2">
+      {section === "primary" && <>
       {/* Modal Editar */}
-      <Dialog open={isOpen} onOpenChange={setIsOpen}>
+      <Dialog open={isOpen} onOpenChange={(open) => { if (isPending) return; if (open) { setFormData(initialForm()); setEditError(""); setTrainerId(String(member.trainer_id ?? "")); } setIsOpen(open); }}>
         <DialogTrigger asChild>
-          <Button variant="outline" size="sm" className="gap-1.5">
-            <Pencil className="w-4 h-4" /> Editar
+          <Button size="sm" className="gap-1.5">
+            <Pencil className="w-4 h-4" /> Editar ficha
           </Button>
         </DialogTrigger>
-        <DialogContent className="max-h-[85dvh] overflow-y-auto sm:max-w-[480px]">
+        <DialogContent className="max-h-[85dvh] overflow-y-auto sm:max-w-[680px]">
           <form onSubmit={handleEditSubmit}>
             <DialogHeader>
               <DialogTitle>Editar datos del miembro</DialogTitle>
             </DialogHeader>
-            <div className="grid gap-4 py-4">
-              <div className="grid gap-2">
-                <Label htmlFor="first_name">Nombre</Label>
-                <Input
-                  id="first_name"
-                  value={formData.first_name}
-                  onChange={(e) =>
-                    setFormData({ ...formData, first_name: e.target.value })
-                  }
-                  required
-                />
-              </div>
-              <div className="grid gap-2">
-                <Label htmlFor="last_name">Apellido</Label>
-                <Input
-                  id="last_name"
-                  value={formData.last_name}
-                  onChange={(e) =>
-                    setFormData({ ...formData, last_name: e.target.value })
-                  }
-                />
-              </div>
-              <div className="grid gap-2">
-                <Label htmlFor="email">Email</Label>
-                <Input
-                  id="email"
-                  type="email"
-                  value={formData.email}
-                  onChange={(e) =>
-                    setFormData({ ...formData, email: e.target.value })
-                  }
-                  required
-                />
-              </div>
-              <div className="grid gap-2">
-                <Label htmlFor="phone">Teléfono</Label>
-                <Input
-                  id="phone"
-                  value={formData.phone}
-                  onChange={(e) =>
-                    setFormData({ ...formData, phone: e.target.value })
-                  }
-                />
-              </div>
+            <div className="grid gap-4 py-4 sm:grid-cols-2">
+              {([
+                ["first_name", "Nombre", "text", true],
+                ["last_name", "Apellido", "text", true],
+                ["dni", "DNI (opcional)", "text", false],
+                ["date_of_birth", "Fecha de nacimiento", "date", false],
+                ["gender", "Género (opcional)", "text", false],
+                ["email", "Correo electrónico", "email", true],
+                ["phone", "Teléfono", "tel", false],
+                ["address", "Domicilio", "text", false],
+                ["emergency_contact", "Contacto de emergencia", "text", false],
+                ["emergency_phone", "Teléfono de emergencia", "tel", false],
+              ] as const).map(([key, label, type, required]) => (
+                <div key={key} className="grid min-w-0 gap-2">
+                  <Label htmlFor={key}>{label}</Label>
+                  <Input id={key} type={type} required={required}
+                    readOnly={key === "email"} disabled={isPending}
+                    value={formData[key]}
+                    onChange={(e) => setFormData(prev => ({ ...prev, [key]: e.target.value }))} />
+                </div>
+              ))}
               <div className="grid gap-2">
                 <Label htmlFor="trainer_id">Entrenador asignado</Label>
                 <select id="trainer_id" value={trainerId} onChange={(e) => setTrainerId(e.target.value)}
                   className="flex h-10 w-full rounded-md border border-input bg-background px-3 py-2 text-sm">
                   <option value="">Sin entrenador</option>
+                  {trainerId && !trainers.some(t => String(t.id) === trainerId) && <option value={trainerId}>Entrenador actual</option>}
                   {trainers.filter((t) => t.is_active || String(t.id) === trainerId).map((t) => (
                     <option key={t.id} value={t.id}>{t.first_name} {t.last_name}</option>
                   ))}
                 </select>
               </div>
             </div>
+            {editError && <p role="alert" className="mb-3 text-sm text-destructive">{editError}</p>}
             <DialogFooter>
               <Button
                 type="button"
                 variant="outline"
+                disabled={isPending}
                 onClick={() => setIsOpen(false)}
               >
                 Cancelar
@@ -271,6 +264,8 @@ export function MemberActions({ member, memberships: initialMemberships = [] }: 
         </DialogContent>
       </Dialog>
 
+      </>}
+      {section === "administrative" && <>
       {/* Suspender / Reactivar */}
       {member.status === "active" ? (
         <Button
@@ -304,6 +299,7 @@ export function MemberActions({ member, memberships: initialMemberships = [] }: 
       >
         <Trash2 className="w-4 h-4 mr-1.5" /> Eliminar
       </Button>
+      </>}
     </div>
   );
 }
