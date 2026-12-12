@@ -23,6 +23,10 @@ import { TrainerMember } from "./types/trainer";
 import { MemberRoutine } from "@/app/types/routine";
 import { createSessionToken, sessionCookieOptions, verifySessionToken } from "@/lib/session";
 import { parseMemberQr } from "@/lib/member-qr";
+import {
+  validateMemberProfile,
+  type MemberProfileInput,
+} from "@/lib/validation/member-profile";
 
 // INTERFACES LOCALES
 interface RoutineExercise {
@@ -508,13 +512,26 @@ async function requireGymAdminSession() {
 
 export async function getMembers(query: string = ""): Promise<Member[]> {
   try {
-    const session = await requireTenantSession();
+    const session = await requireGymAdminSession();
     await requireModuleAccess(session, "members");
     const searchTerm = `%${query.trim()}%`;
 
     const members = await sql`
       SELECT
-        m.*,
+    m.id,
+    m.user_id,
+    m.gym_id,
+    m.trainer_id,
+    m.first_name,
+    m.last_name,
+    m.email,
+    m.phone,
+    m.status,
+    m.created_at,
+    m.updated_at,
+    m.join_date,
+    m.avatar_url,
+    m.photo_url,
         mp.name AS plan_name,
         s.status AS subscription_status,
         s.payment_status AS subscription_payment_status,
@@ -552,7 +569,7 @@ AND sub.end_date > public.kivra_today()
 
 export async function getMemberById(id: number): Promise<Member | null> {
   try {
-    const session = await requireTenantSession();
+    const session = await requireGymAdminSession();
     await requireModuleAccess(session, "members");
 
     const members = await sql`
@@ -2471,6 +2488,7 @@ export async function getMemberWorkoutHistory(memberId: number) {
 
 
 
+
 export async function updateProfile(formData: FormData) {
   const session = await getSession();
 
@@ -2478,19 +2496,60 @@ export async function updateProfile(formData: FormData) {
     return { error: "No autorizado" };
   }
 
-  const firstName = formData.get("firstName") as string;
-  const lastName = formData.get("lastName") as string;
-  const phone = formData.get("phone") as string;
-  const emergencyContact = formData.get("emergencyContact") as string;
+  const input: MemberProfileInput = {
+    first_name: formData.get("firstName"),
+    last_name: formData.get("lastName"),
+    phone: formData.get("phone"),
+    dni: formData.get("dni"),
+    date_of_birth: formData.get("dateOfBirth"),
+    gender: formData.get("gender"),
+    address: formData.get("address"),
+    emergency_contact: formData.get("emergencyContact"),
+    emergency_phone: formData.get("emergencyPhone"),
+  };
+
+  const validation = validateMemberProfile(input);
+
+  if (!validation.success) {
+    return { error: validation.error };
+  }
+
+  const data = validation.data;
 
   try {
     const result = await sql`
-      UPDATE members
+      UPDATE public.members
       SET
-        first_name = ${firstName},
-        last_name = ${lastName},
-        phone = ${phone},
-        emergency_contact = ${emergencyContact}
+        first_name = ${data.first_name},
+        last_name = ${data.last_name},
+        phone = ${data.phone},
+        dni = CASE
+          WHEN ${formData.has("dni")}
+          THEN ${data.dni}::varchar
+          ELSE dni
+        END,
+        date_of_birth = CASE
+          WHEN ${formData.has("dateOfBirth")}
+          THEN ${data.date_of_birth}::date
+          ELSE date_of_birth
+        END,
+        gender = CASE
+          WHEN ${formData.has("gender")}
+          THEN ${data.gender}::varchar
+          ELSE gender
+        END,
+        address = CASE
+          WHEN ${formData.has("address")}
+          THEN ${data.address}::text
+          ELSE address
+        END,
+        emergency_contact = ${data.emergency_contact},
+        emergency_phone = CASE
+          WHEN ${formData.has("emergencyPhone")}
+          THEN ${data.emergency_phone}::varchar
+          ELSE emergency_phone
+        END,
+        updated_at = NOW()
       WHERE user_id = ${session.id}
         AND gym_id = ${session.gymId}
       RETURNING id
@@ -2500,13 +2559,36 @@ export async function updateProfile(formData: FormData) {
       return { error: "Perfil no encontrado" };
     }
 
+    revalidateTag("members", "max");
     revalidatePath("/miembro/perfil");
-    return { success: "Datos actualizados correctamente" };
-  } catch (error) {
-    console.error("Error al actualizar perfil:", error);
-    return { error: "Error al guardar los datos" };
+    revalidatePath("/admin/miembros");
+
+    return {
+      success: "Datos actualizados correctamente",
+    };
+  } catch (error: unknown) {
+    const dbError = error as {
+      code?: string;
+      constraint?: string;
+    };
+
+    if (
+      dbError?.code === "23505" &&
+      dbError?.constraint === "members_dni_key"
+    ) {
+      return {
+        error: "El DNI ingresado no está disponible.",
+      };
+    }
+
+    console.error("Error al actualizar perfil:", dbError?.code);
+
+    return {
+      error: "Error al guardar los datos",
+    };
   }
 }
+
 
 export async function updateAvatar(imageUrl: string) {
   const session = await getSession();
@@ -3258,6 +3340,7 @@ export async function deleteMemberAction(memberId: number) {
   }
 }
 
+
 export async function updateMemberAction(
   id: number,
   data: {
@@ -3265,46 +3348,132 @@ export async function updateMemberAction(
     last_name: string;
     email: string;
     phone: string;
-    plan_id?: number;
+    dni?: string | null;
+    date_of_birth?: string | null;
+    gender?: string | null;
+    address?: string | null;
+    emergency_contact?: string | null;
+    emergency_phone?: string | null;
   }
 ) {
   try {
-    const session = await requireTenantSession();
+    const session = await requireGymAdminSession();
     await requireModuleAccess(session, "members");
 
+    if (!Number.isSafeInteger(id) || id <= 0) {
+      return {
+        success: false,
+        error: "Identificador de miembro inválido.",
+      };
+    }
+
+    const validation = validateMemberProfile(data);
+
+    if (!validation.success) {
+      return {
+        success: false,
+        error: validation.error,
+      };
+    }
+
+    const profile = validation.data;
+
     const updated = await sql`
-      UPDATE members
+      UPDATE public.members
       SET
-        first_name = ${data.first_name},
-        last_name = ${data.last_name},
-        email = ${data.email},
-        phone = ${data.phone},
+        first_name = ${profile.first_name},
+        last_name = ${profile.last_name},
+        phone = ${profile.phone},
+
+        dni = CASE
+          WHEN ${data.dni !== undefined}
+          THEN ${profile.dni}::varchar
+          ELSE dni
+        END,
+
+        date_of_birth = CASE
+          WHEN ${data.date_of_birth !== undefined}
+          THEN ${profile.date_of_birth}::date
+          ELSE date_of_birth
+        END,
+
+        gender = CASE
+          WHEN ${data.gender !== undefined}
+          THEN ${profile.gender}::varchar
+          ELSE gender
+        END,
+
+        address = CASE
+          WHEN ${data.address !== undefined}
+          THEN ${profile.address}::text
+          ELSE address
+        END,
+
+        emergency_contact = CASE
+          WHEN ${data.emergency_contact !== undefined}
+          THEN ${profile.emergency_contact}::varchar
+          ELSE emergency_contact
+        END,
+
+        emergency_phone = CASE
+          WHEN ${data.emergency_phone !== undefined}
+          THEN ${profile.emergency_phone}::varchar
+          ELSE emergency_phone
+        END,
+
         updated_at = NOW()
+
       WHERE id = ${id}
         AND gym_id = ${session.gymId}
+
       RETURNING id
     `;
 
     if (updated.length === 0) {
-      return { success: false, error: "Miembro no encontrado" };
+      return {
+        success: false,
+        error: "Miembro no encontrado.",
+      };
     }
 
-    if (data.plan_id) {
-      await sql`
-        SELECT * FROM public.renew_gym_membership(
-          ${session.gymId}, ${id}, ${data.plan_id}, 'pending', 0
-        )
-      `;
-    }
-
+    revalidateTag("members", "max");
     revalidatePath("/admin/miembros");
+    revalidatePath(`/admin/miembros/${id}`);
+    revalidatePath("/miembro/perfil");
+
     return { success: true };
-  } catch (error) {
-    console.error("Error updating member:", error);
-    return { success: false, error: "Error al actualizar los datos del miembro" };
+
+  } catch (error: unknown) {
+    const dbError = error as {
+      code?: string;
+      constraint?: string;
+    };
+
+    if (dbError?.code === "23505") {
+      if (dbError.constraint === "members_dni_key") {
+        return {
+          success: false,
+          error: "El DNI ingresado no está disponible.",
+        };
+      }
+
+      return {
+        success: false,
+        error: "Uno de los datos ingresados ya está registrado.",
+      };
+    }
+
+    console.error(
+      "Error updating member:",
+      dbError?.code
+    );
+
+    return {
+      success: false,
+      error: "Error al actualizar los datos del miembro.",
+    };
   }
 }
-
 
 // Registros de miembros (vía QR)
 export async function registerMemberAction(formData: FormData) {

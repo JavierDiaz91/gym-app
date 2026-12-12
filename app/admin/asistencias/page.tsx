@@ -1,4 +1,3 @@
-
 "use client";
 
 import { useRef, useState, useTransition } from "react";
@@ -108,157 +107,131 @@ export default function AsistenciasPage() {
   };
 
   return (
-    <div className="max-w-3xl mx-auto space-y-6">
-      <div>
-        <h1 className="text-3xl font-bold">
+    <div className="mx-auto max-w-5xl space-y-5 sm:space-y-6">
+      <header className="rounded-2xl border bg-card p-5 sm:p-7">
+        <p className="mb-2 text-xs font-semibold tracking-widest text-primary">
+          GESTIÓN DEL GIMNASIO
+        </p>
+        <h1 className="text-2xl font-bold tracking-tight sm:text-3xl">
           Control de Asistencias
         </h1>
-
-        <p className="mt-1 text-muted-foreground">
-          Registrá el ingreso de un socio mediante su ID,
-          email, nombre o credencial QR.
+        <p className="mt-1 text-sm text-muted-foreground sm:text-base">
+          Validá y registrá el ingreso de los socios.
         </p>
-      </div>
+      </header>
 
-      <Card>
-        <CardHeader>
-          <CardTitle className="flex items-center gap-2">
-            <UserCheck className="w-5 h-5" />
-            Registrador de Ingreso
-          </CardTitle>
-        </CardHeader>
-
-        <CardContent className="space-y-4">
-          <form
-            onSubmit={handleSubmit}
-            className="flex flex-col gap-3 sm:flex-row"
-          >
-            <div className="relative min-w-0 flex-1">
-              <Search className="absolute left-3 top-1/2 -translate-y-1/2 w-4 h-4 text-muted-foreground" />
-
-              <Input
-                type="text"
-                placeholder="ID, email o nombre del socio"
-                value={identifier}
-                onChange={(e) => setIdentifier(e.target.value)}
-                className="pl-10 text-base h-12"
-                disabled={isPending || scannerOpen}
-                autoFocus
-              />
+      <Card className="rounded-2xl">
+        <CardHeader className="px-4 sm:px-6">
+          <div className="flex items-center gap-3">
+            <div className="rounded-xl bg-primary/10 p-3 text-primary">
+              <UserCheck className="h-6 w-6" aria-hidden="true" />
             </div>
-
-            <Button
-              type="submit"
-              size="lg"
-              disabled={
-                isPending ||
-                scannerOpen ||
-                !identifier.trim()
-              }
-              className="h-12 px-6"
-            >
-              {isPending ? "Validando..." : "Ingresar"}
-            </Button>
+            <div className="min-w-0">
+              <CardTitle>Registro de ingreso</CardTitle>
+              <p className="mt-1 text-sm text-muted-foreground">
+                Identificá al socio para validar su acceso.
+              </p>
+            </div>
+          </div>
+        </CardHeader>
+        <CardContent className="space-y-5 px-4 sm:px-6">
+          <form onSubmit={handleSubmit} className="space-y-2">
+            <label htmlFor="attendance-identifier" className="text-sm font-medium">
+              Identificación del socio
+            </label>
+            <div className="flex flex-col gap-3 sm:flex-row">
+              <div className="relative min-w-0 flex-1">
+                <Search aria-hidden="true" className="absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-muted-foreground" />
+                <Input
+                  id="attendance-identifier"
+                  type="text"
+                  placeholder="ID, email o nombre del socio"
+                  value={identifier}
+                  onChange={(e) => setIdentifier(e.target.value)}
+                  className="h-12 pl-10 text-base"
+                  disabled={isPending || scannerOpen}
+                  autoFocus
+                />
+              </div>
+              <Button type="submit" size="lg" className="h-12 gap-2 px-6" disabled={isPending || scannerOpen || !identifier.trim()}>
+                {isPending ? <span aria-hidden="true" className="h-4 w-4 animate-spin rounded-full border-2 border-current border-r-transparent" /> : <UserCheck className="h-4 w-4" aria-hidden="true" />}
+                {isPending ? "Validando..." : "Validar ingreso"}
+              </Button>
+            </div>
+            <p className="text-xs text-muted-foreground">Para una identificación precisa, utilizá el ID o email del socio.</p>
           </form>
-
           <div className="flex items-center gap-3">
             <div className="h-px flex-1 bg-border" />
-
-            <span className="text-xs text-muted-foreground">
-              O escaneá la credencial
-            </span>
-
+            <span className="text-center text-xs text-muted-foreground">O utilizá la credencial digital</span>
             <div className="h-px flex-1 bg-border" />
           </div>
-
           {!scannerOpen && (
-            <Button
-              type="button"
-              variant="outline"
-              className="w-full h-12 gap-2"
-              disabled={isPending}
-              onClick={() => {
-                setErrorMsg("");
-                setResult(null);
-                setScannerOpen(true);
-              }}
-            >
-              <ScanLine className="w-5 h-5" />
-              Escanear código QR
+            <Button type="button" variant="outline" className="h-auto min-h-24 w-full flex-col gap-2 rounded-xl py-4" disabled={isPending} onClick={() => {
+              setErrorMsg("");
+              setResult(null);
+              setScannerOpen(true);
+            }}>
+              <ScanLine className="h-7 w-7 text-primary" aria-hidden="true" />
+              <span className="font-semibold">Escanear código QR</span>
+              <span className="text-xs font-normal text-muted-foreground">Credencial digital Kivra</span>
             </Button>
           )}
-
           {scannerOpen && (
-            <QrScanner
-              onScan={handleQrScan}
-              onClose={() => setScannerOpen(false)}
-            />
+            <QrScanner onScan={handleQrScan} onClose={() => setScannerOpen(false)} />
           )}
-
           {errorMsg && (
-            <div
-              role="alert"
-              className="flex items-start gap-2 rounded-lg border border-destructive/30 bg-destructive/10 p-3 text-sm text-destructive"
-            >
-              <XCircle className="h-5 w-5 shrink-0" />
-              {errorMsg}
+            <div role="alert" className="flex items-start gap-3 rounded-xl border border-destructive/30 bg-destructive/10 p-4 text-sm text-destructive">
+              <XCircle className="h-5 w-5 shrink-0" aria-hidden="true" />
+              <span className="min-w-0 break-words">{errorMsg}</span>
             </div>
           )}
         </CardContent>
       </Card>
 
-      {result && (
-        <Card
-          className={`border-2 transition-all ${
-            result.accessGranted
-              ? "border-green-500/50 bg-green-500/10"
-              : "border-red-500/50 bg-red-500/10"
-          }`}
-        >
-          <CardContent className="pt-6 flex items-start gap-4">
-            {result.accessGranted ? (
-              <CheckCircle2 className="w-12 h-12 text-green-500 shrink-0" />
-            ) : (
-              <XCircle className="w-12 h-12 text-red-500 shrink-0" />
-            )}
-
-            <div className="space-y-1 flex-1 min-w-0">
-              <h2
-                className={`text-2xl font-bold ${
-                  result.accessGranted
-                    ? "text-green-500"
-                    : "text-red-500"
-                }`}
-              >
-                {result.message}
-              </h2>
-
-              <p className="text-xl font-semibold text-foreground break-words">
-                {result.member.name}
-              </p>
-
-              {(result.member.plan ||
-                result.member.expiration) && (
-                <div className="text-sm text-muted-foreground pt-2 flex flex-wrap gap-2 justify-between max-w-sm">
+      <div role="status" aria-live="polite" aria-atomic="true">
+        {result && (
+          <Card className={`rounded-2xl ${result.accessGranted ? "border-emerald-500/40 bg-emerald-500/5" : "border-red-500/40 bg-red-500/5"}`}>
+            <CardContent className="space-y-5 p-4 sm:p-6">
+              <div className="flex items-start gap-3">
+                <div className={`shrink-0 rounded-xl p-3 ${result.accessGranted ? "bg-emerald-500/10 text-emerald-700 dark:text-emerald-400" : "bg-red-500/10 text-red-700 dark:text-red-400"}`}>
+                  {result.accessGranted ? <CheckCircle2 className="h-8 w-8" aria-hidden="true" /> : <XCircle className="h-8 w-8" aria-hidden="true" />}
+                </div>
+                <div className="min-w-0 flex-1">
+                  <p className="text-xs font-semibold uppercase tracking-wider text-muted-foreground">Resultado del control de ingreso</p>
+                  <h2 className={`mt-1 break-words text-xl font-bold sm:text-2xl ${result.accessGranted ? "text-emerald-700 dark:text-emerald-400" : "text-red-700 dark:text-red-400"}`}>
+                    {result.message}
+                  </h2>
+                </div>
+              </div>
+              <div className="flex items-center gap-3 border-t border-border pt-4">
+                <div className="flex h-12 w-12 shrink-0 items-center justify-center rounded-full bg-primary/10 font-semibold text-primary" aria-hidden="true">
+                  {result.member.name.trim().split(/\s+/).filter(Boolean).slice(0, 2).map(part => part.charAt(0).toUpperCase()).join("") || "S"}
+                </div>
+                <div className="min-w-0">
+                  <p className="break-words text-lg font-semibold">{result.member.name}</p>
+                  <p className="text-xs text-muted-foreground">Socio #{result.member.id}</p>
+                </div>
+              </div>
+              {(result.member.plan || result.member.expiration) && (
+                <div className="grid gap-3 sm:grid-cols-2">
                   {result.member.plan && (
-                    <span>
-                      <strong>Plan:</strong>{" "}
-                      {result.member.plan}
-                    </span>
+                    <div className="min-w-0 rounded-xl border bg-card/70 p-3">
+                      <p className="text-xs text-muted-foreground">Membresía</p>
+                      <p className="mt-1 break-words text-sm font-semibold">{result.member.plan}</p>
+                    </div>
                   )}
-
                   {result.member.expiration && (
-                    <span>
-                      <strong>Vencimiento:</strong>{" "}
-                      {result.member.expiration}
-                    </span>
+                    <div className="rounded-xl border bg-card/70 p-3">
+                      <p className="text-xs text-muted-foreground">Vencimiento</p>
+                      <p className="mt-1 text-sm font-semibold">{result.member.expiration}</p>
+                    </div>
                   )}
                 </div>
               )}
-            </div>
-          </CardContent>
-        </Card>
-      )}
+            </CardContent>
+          </Card>
+        )}
+      </div>
     </div>
   );
 }

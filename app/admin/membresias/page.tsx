@@ -1,271 +1,72 @@
 "use client";
 
-import { useEffect, useState, useTransition } from "react";
-import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
+import { useEffect, useState } from "react";
+import { Plus, Search, Layers, CheckCircle, PauseCircle, Users, CalendarDays, CreditCard, Ticket, Pencil, Lock, RefreshCw } from "lucide-react";
 import { Button } from "@/components/ui/button";
-import { Badge } from "@/components/ui/badge";
-import { Plus, Edit, Trash2, Loader2 } from "lucide-react";
-import { 
-  createPlanAction, 
-  getPlansAction, 
-  updatePlanAction, 
-  deletePlanAction 
-} from "@/app/actions";
+import { Input } from "@/components/ui/input";
+import { Card } from "@/components/ui/card";
+import { Skeleton } from "@/components/ui/skeleton";
+import { AlertDialog, AlertDialogContent, AlertDialogHeader, AlertDialogTitle, AlertDialogDescription, AlertDialogFooter, AlertDialogCancel } from "@/components/ui/alert-dialog";
+import { getPlansAction, deletePlanAction } from "@/app/actions";
+import PlanFormDialog from "../membresias/plan-form-dialog";
+import { formatPrice, isTraditional, type Plan } from "../membresias/types";
 
-interface Plan {
-  id: number;
-  name: string;
-  price: number;
-  duration_months: number;
-  description?: string;
-  is_active: boolean;
-  includes_classes?: boolean;
-  weekly_class_limit?: number | null;
-}
-
+type Filter = "all" | "active" | "inactive";
 export default function MembresiasAdminPage() {
   const [plans, setPlans] = useState<Plan[]>([]);
   const [loading, setLoading] = useState(true);
-  const [showModal, setShowModal] = useState(false);
-  const [editingPlan, setEditingPlan] = useState<Plan | null>(null);
-  const [isPending, startTransition] = useTransition();
-  const [includesClasses, setIncludesClasses] = useState(false);
-  const [weeklyLimit, setWeeklyLimit] = useState("0");
-
-  const loadData = async () => {
-    setLoading(true);
-    const plansData = await getPlansAction();
-    if (Array.isArray(plansData)) setPlans(plansData);
-    setLoading(false);
-  };
-
-  useEffect(() => {
-    loadData();
-  }, []);
-
-  const handleOpenCreate = () => {
-    setEditingPlan(null);
-    setIncludesClasses(false);
-    setWeeklyLimit("0");
-    setShowModal(true);
-  };
-
-  const handleOpenEdit = (plan: Plan) => {
-    setEditingPlan(plan);
-    setIncludesClasses(Boolean(plan.includes_classes));
-    setWeeklyLimit(String(plan.weekly_class_limit ?? 0));
-    setShowModal(true);
-  };
-
-  const handleSubmit = (e: React.FormEvent<HTMLFormElement>) => {
-    e.preventDefault();
-    const formData = new FormData(e.currentTarget);
-    formData.set("includesClasses", String(includesClasses));
-    formData.set("weeklyClassLimit", includesClasses ? weeklyLimit : "0");
-
-    startTransition(async () => {
-      try {
-        const res = editingPlan
-          ? await updatePlanAction(editingPlan.id, formData)
-          : await createPlanAction(formData);
-
-        if (!res?.success) {
-          const message = res?.error || "No se pudo guardar el plan.";
-          console.error("Error al guardar el plan:", message);
-          alert(message);
-          return;
-        }
-
-        setShowModal(false);
-        setEditingPlan(null);
-        await loadData();
-      } catch (error) {
-        console.error("Error inesperado al guardar el plan:", error);
-        alert("Error inesperado al guardar el plan.");
-      }
-    });
-  };
-
-  const handleDelete = (id: number) => {
-    if (!confirm("¿Querés desactivar este plan?")) return;
-
-    startTransition(async () => {
-      try {
-        const res = await deletePlanAction(id);
-        if (!res?.success) {
-          alert(res?.error || "No se pudo desactivar el plan.");
-          return;
-        }
-        await loadData();
-      } catch (error) {
-        console.error("Error inesperado al desactivar el plan:", error);
-        alert("Error inesperado al desactivar el plan.");
-      }
-    });
-  };
-
-  return (
-    <div className="space-y-6">
-      <div className="flex flex-col items-start gap-3 sm:flex-row sm:items-center sm:justify-between">
-        <div>
-          <h1 className="text-3xl font-bold tracking-tight">Membresías</h1>
-          <p className="text-muted-foreground">
-            Gestioná los planes y suscripciones de tu gimnasio
-          </p>
-        </div>
-        <Button onClick={handleOpenCreate} className="bg-primary hover:bg-primary/90 text-primary-foreground">
-          <Plus className="w-4 h-4 mr-2" />
-          Nuevo Plan
-        </Button>
-      </div>
-
-      {/* Planes */}
-      <div>
-        <h2 className="text-xl font-semibold mb-4">Planes de Membresía</h2>
-        {loading ? (
-          <div className="flex items-center gap-2 text-muted-foreground py-6">
-            <Loader2 className="w-5 h-5 animate-spin" /> Cargando planes...
-          </div>
-        ) : (
-          <div className="grid grid-cols-1 sm:grid-cols-2 xl:grid-cols-3 gap-6">
-            {plans.map((plan) => (
-              <Card key={plan.id} className={!plan.is_active ? "opacity-60 bg-muted/40" : ""}>
-                <CardHeader className="flex flex-row items-start justify-between pb-2">
-                  <div>
-                    <CardTitle className="text-lg">{plan.name}</CardTitle>
-                    <p className="text-2xl font-bold mt-2">
-                      ${Number(plan.price).toLocaleString()}
-                      <span className="text-sm font-normal text-muted-foreground">/mes</span>
-                    </p>
-                  </div>
-                  <div className="flex gap-1">
-                    <Button 
-                      variant="ghost" 
-                      size="icon" 
-                      onClick={() => handleOpenEdit(plan)}
-                      className="text-muted-foreground hover:text-primary"
-                    >
-                      <Edit className="w-4 h-4" />
-                    </Button>
-                    <Button 
-                      variant="ghost" 
-                      size="icon" 
-                      onClick={() => handleDelete(plan.id)}
-                      className="text-muted-foreground hover:text-red-600"
-                    >
-                      <Trash2 className="w-4 h-4" />
-                    </Button>
-                  </div>
-                </CardHeader>
-                <CardContent>
-                  <p className="text-xs text-muted-foreground mb-3">{plan.description || "Sin descripción"}</p>
-                  <div className="flex items-center gap-2">
-                    <Badge variant={plan.is_active ? "default" : "secondary"}>
-                      {plan.is_active ? "Activo" : "Inactivo"}
-                    </Badge>
-                    <Badge variant="outline">
-                      {plan.duration_months} {plan.duration_months === 1 ? "mes" : "meses"}
-                    </Badge>
-                    <Badge variant="outline">{plan.includes_classes ? `Clases: ${plan.weekly_class_limit ? `${plan.weekly_class_limit}/semana` : "sin límite"}` : "Sin clases grupales"}</Badge>
-                  </div>
-                </CardContent>
-              </Card>
-            ))}
-          </div>
-        )}
-      </div>
-
-      {/* Modal Unificado (Crear / Editar) */}
-      {showModal && (
-        <div className="fixed inset-0 bg-black/50 flex items-center justify-center p-4 z-50">
-          <div className="bg-card text-card-foreground rounded-xl max-w-md w-full max-h-[90vh] overflow-y-auto p-6 space-y-4 shadow-xl border border-border">
-            <h2 className="text-xl font-bold text-foreground">
-              {editingPlan ? "Editar Plan" : "Crear Nuevo Plan"}
-            </h2>
-            <form onSubmit={handleSubmit} className="space-y-4">
-              <div>
-                <label className="block text-sm font-medium text-foreground">Nombre del Plan</label>
-                <input
-                  name="name"
-                  type="text"
-                  required
-                  defaultValue={editingPlan?.name || ""}
-                  placeholder="Ej: Pase Libre Mensual"
-                  className="mt-1 w-full border border-border bg-background text-foreground rounded-lg p-2 text-sm focus:outline-none focus:ring-2 focus:ring-primary"
-                />
-              </div>
-              <div>
-                <label className="block text-sm font-medium text-foreground">Precio ($)</label>
-                <input
-                  name="price"
-                  type="number"
-                  required
-                  defaultValue={editingPlan?.price || ""}
-                  placeholder="15000"
-                  className="mt-1 w-full border border-border bg-background text-foreground rounded-lg p-2 text-sm focus:outline-none focus:ring-2 focus:ring-primary"
-                />
-              </div>
-              <div>
-                <label className="block text-sm font-medium text-foreground">Duración (Meses)</label>
-                <input
-                  name="durationMonths"
-                  type="number"
-                  defaultValue={editingPlan?.duration_months || 1}
-                  required
-                  className="mt-1 w-full border border-border bg-background text-foreground rounded-lg p-2 text-sm focus:outline-none focus:ring-2 focus:ring-primary"
-                />
-              </div>
-              <div>
-                <label className="block text-sm font-medium text-foreground">Descripción</label>
-                <textarea
-                  name="description"
-                  rows={2}
-                  defaultValue={editingPlan?.description || ""}
-                  placeholder="Detalles de la membresía..."
-                  className="mt-1 w-full border border-border bg-background text-foreground rounded-lg p-2 text-sm focus:outline-none focus:ring-2 focus:ring-primary"
-                />
-              </div>
-
-              <fieldset className="rounded-xl border border-border p-4 space-y-3">
-                <legend className="px-1 text-sm font-semibold">Clases grupales</legend>
-                <label className="flex items-center gap-2 text-sm"><input type="checkbox" checked={includesClasses} onChange={e => setIncludesClasses(e.target.checked)} className="accent-primary" /> Este plan incluye clases grupales</label>
-                {includesClasses && <div><label htmlFor="weeklyClassLimit" className="block text-sm font-medium">Límite de clases por semana</label><select id="weeklyClassLimit" value={weeklyLimit} onChange={e=>setWeeklyLimit(e.target.value)} className="mt-1 w-full rounded-lg border border-border bg-background p-2 text-sm"><option value="0">Sin límite</option><option value="1">1 clase</option><option value="2">2 clases</option><option value="3">3 clases</option><option value="5">5 clases</option></select></div>}
-                <p className="text-xs text-muted-foreground">La descripción del plan no otorga acceso a clases; este permiso se valida al reservar.</p>
-              </fieldset>
-              {editingPlan && (
-                <div>
-                  <label className="block text-sm font-medium text-foreground">Estado</label>
-                  <select
-                    name="isActive"
-                    defaultValue={editingPlan.is_active ? "true" : "false"}
-                    className="mt-1 w-full border border-border bg-background text-foreground rounded-lg p-2 text-sm focus:outline-none focus:ring-2 focus:ring-primary"
-                  >
-                    <option value="true">Activo</option>
-                    <option value="false">Inactivo</option>
-                  </select>
-                </div>
-              )}
-
-              <div className="flex justify-end gap-3 pt-2">
-                <Button
-                  type="button"
-                  variant="outline"
-                  onClick={() => setShowModal(false)}
-                >
-                  Cancelar
-                </Button>
-                <Button
-                  type="submit"
-                  disabled={isPending}
-                  className="bg-primary hover:bg-primary/90 text-primary-foreground"
-                >
-                  {isPending ? "Guardando..." : editingPlan ? "Guardar Cambios" : "Crear Plan"}
-                </Button>
-              </div>
-            </form>
-          </div>
-        </div>
-      )}
-    </div>
-  );
+  const [search, setSearch] = useState("");
+  const [filter, setFilter] = useState<Filter>("all");
+  const [editor, setEditor] = useState<{ plan: Plan | null } | null>(null);
+  const [target, setTarget] = useState<Plan | null>(null);
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState("");
+  const [deleteError, setDeleteError] = useState("");
+  const [notice, setNotice] = useState("");
+  async function loadData() {
+    setLoading(true); setError("");
+    try {
+      const data = await getPlansAction();
+      if (!Array.isArray(data)) throw new Error("Invalid response");
+      setPlans(data);
+    } catch { setError("No se pudieron cargar los planes. Intentá nuevamente."); }
+    finally { setLoading(false); }
+  }
+  useEffect(() => { void loadData(); }, []);
+  const active = plans.filter(p => p.is_active).length;
+  const filtered = plans.filter(p => (filter === "all" || p.is_active === (filter === "active")) && `${p.name} ${p.description ?? ""}`.toLocaleLowerCase("es-AR").includes(search.trim().toLocaleLowerCase("es-AR")));
+  const metrics = [{ label: "Total de planes", value: plans.length, Icon: Layers }, { label: "Planes activos", value: active, Icon: CheckCircle }, { label: "Planes inactivos", value: plans.length - active, Icon: PauseCircle }, { label: "Con clases grupales", value: plans.filter(p => p.includes_classes).length, Icon: Users }];
+  async function deactivate() {
+    if (!target || !isTraditional(target) || busy) return;
+    setBusy(true); setDeleteError(""); setNotice("");
+    try {
+      const result = await deletePlanAction(target.id);
+      if (!result?.success) { setDeleteError(result?.error || "No se pudo desactivar el plan."); return; }
+      setTarget(null); setNotice("Plan desactivado correctamente."); await loadData();
+    } catch { setDeleteError("No se pudo confirmar la operación. Revisá el listado antes de reintentar."); }
+    finally { setBusy(false); }
+  }
+  function renderPlan(plan: Plan) {
+    const traditional = isTraditional(plan);
+    const Icon = traditional ? CreditCard : plan.access_mode === "entry_pack" ? Ticket : CalendarDays;
+    const duration = traditional ? `${plan.duration_months} ${plan.duration_months === 1 ? "mes" : "meses"}` : plan.duration_days == null ? "Vigencia no informada" : `${plan.duration_days} días`;
+    return <Card key={plan.id} className="flex min-w-0 flex-col gap-4 rounded-2xl p-5 shadow-sm">
+      <div className="flex items-center justify-between gap-2"><div className="rounded-xl bg-teal-500/10 p-3 text-teal-700 dark:text-teal-300"><Icon className="size-5" /></div><span className={`rounded-full px-3 py-1 text-xs font-medium ${plan.is_active ? "bg-emerald-500/10 text-emerald-700 dark:text-emerald-300" : "bg-muted text-muted-foreground"}`}>{plan.is_active ? "Activo" : "Inactivo"}</span></div>
+      <div className="min-w-0"><h3 className="break-words text-lg font-semibold">{plan.name}</h3><p className="mt-1 break-words text-sm text-muted-foreground">{plan.description || "Sin descripción"}</p></div>
+      <div><p className="break-words text-3xl font-bold tracking-tight tabular-nums">{formatPrice(plan.price)}</p><p className="text-xs text-muted-foreground">Precio del plan</p></div>
+      <div className="space-y-3 border-t pt-4 text-sm"><div className="flex items-center gap-2"><CalendarDays className="size-4 shrink-0 text-teal-600" />{duration}</div>{plan.access_mode === "entry_pack" && <div className="flex items-center gap-2"><Ticket className="size-4 shrink-0 text-teal-600" />{plan.max_entries ?? "—"} ingresos</div>}<div className="flex items-center gap-2"><Users className="size-4 shrink-0 text-teal-600" />{plan.includes_classes ? plan.weekly_class_limit ? `${plan.weekly_class_limit} clases por semana` : "Clases sin límite semanal" : "Sin clases grupales"}</div></div>
+      <div className="mt-auto border-t pt-4">{traditional ? <div className="flex flex-wrap gap-2"><Button variant="outline" className="flex-1" onClick={() => { setNotice(""); setEditor({plan}); }}><Pencil className="mr-2 size-4" />Editar</Button>{plan.is_active && <Button variant="outline" onClick={() => { setDeleteError(""); setTarget(plan); }}><PauseCircle className="mr-2 size-4" />Desactivar</Button>}</div> : <p className="flex items-center gap-2 text-xs text-muted-foreground"><Lock className="size-4" />Gestión restringida · solo consulta</p>}</div>
+    </Card>;
+  }
+  return <div className="mx-auto max-w-7xl space-y-6 pb-8">
+    <header className="flex flex-col gap-4 rounded-2xl border bg-card p-5 sm:flex-row sm:items-center sm:justify-between sm:p-7"><div><p className="text-xs font-semibold tracking-widest text-teal-700 dark:text-teal-300">GESTIÓN COMERCIAL</p><h1 className="mt-2 text-3xl font-bold tracking-tight">Membresías</h1><p className="mt-1 text-sm text-muted-foreground">Administrá los planes y beneficios de tu gimnasio.</p></div><Button onClick={() => { setNotice(""); setEditor({plan:null}); }}><Plus className="mr-2 size-4" />Nuevo plan</Button></header>
+    {notice && <p role="status" className="rounded-xl border border-emerald-500/30 bg-emerald-500/10 p-3 text-sm text-emerald-700 dark:text-emerald-300">{notice}</p>}
+    {error && <p role="alert" className="rounded-xl border border-red-500/30 p-3 text-sm text-red-700 dark:text-red-300">{error}</p>}
+    <div className="grid grid-cols-2 gap-3 xl:grid-cols-4">{metrics.map(({label,value,Icon}) => <Card key={label} className="gap-2 rounded-xl p-4"><div className="flex items-start justify-between gap-2"><p className="text-xs font-medium text-muted-foreground sm:text-sm">{label}</p><Icon className="size-4 shrink-0 text-teal-600" /></div>{loading ? <Skeleton className="h-8 w-12" /> : <p className="text-2xl font-bold tabular-nums">{error ? "—" : value}</p>}</Card>)}</div>
+    <section className="space-y-4"><div className="flex flex-col gap-3 sm:flex-row sm:items-center"><div className="relative flex-1"><Search className="absolute left-3 top-1/2 size-4 -translate-y-1/2 text-muted-foreground" /><Input aria-label="Buscar planes" placeholder="Buscar por nombre o descripción..." className="pl-9" value={search} onChange={e => setSearch(e.target.value)} /></div><Button variant="outline" disabled={loading} onClick={() => void loadData()}><RefreshCw className={`mr-2 size-4 ${loading ? "animate-spin" : ""}`} />Actualizar</Button></div><div className="flex flex-wrap gap-2">{([{id:"all",label:"Todos"},{id:"active",label:"Activos"},{id:"inactive",label:"Inactivos"}] as const).map(f => <Button key={f.id} size="sm" variant={filter === f.id ? "default" : "outline"} aria-pressed={filter === f.id} onClick={() => setFilter(f.id)}>{f.label}</Button>)}</div>
+    {loading ? <div className="grid gap-4 sm:grid-cols-2 xl:grid-cols-3">{[1,2,3].map(n => <Skeleton key={n} className="h-72 rounded-2xl" />)}</div> : error ? null : filtered.length === 0 ? <Card className="items-center gap-2 p-8 text-center"><Layers className="mx-auto size-8 text-muted-foreground" /><h2 className="font-semibold">{plans.length ? "No hay coincidencias" : "No se recibieron planes"}</h2><p className="text-sm text-muted-foreground">{plans.length ? "Probá con otros filtros." : "Si esperabas ver planes existentes, actualizá el listado."}</p></Card> : <>{[{title:"Membresías tradicionales",items:filtered.filter(isTraditional)},{title:"Pases flexibles y otras modalidades",items:filtered.filter(p => !isTraditional(p))}].filter(g => g.items.length).map(g => <div key={g.title} className="space-y-3"><h2 className="text-lg font-semibold">{g.title} <span className="text-sm font-normal text-muted-foreground">({g.items.length})</span></h2><div className="grid gap-4 sm:grid-cols-2 xl:grid-cols-3">{g.items.map(renderPlan)}</div></div>)}</>}
+    </section>
+    {editor && <PlanFormDialog plan={editor.plan} onClose={() => setEditor(null)} onSaved={async () => { setEditor(null); setNotice("Plan guardado correctamente."); await loadData(); }} />}
+    <AlertDialog open={Boolean(target)} onOpenChange={open => { if (!open && !busy) setTarget(null); }}><AlertDialogContent><AlertDialogHeader><AlertDialogTitle>¿Desactivar este plan?</AlertDialogTitle><AlertDialogDescription>El plan «{target?.name}» quedará inactivo. Podés volver a habilitarlo desde la edición del plan tradicional.</AlertDialogDescription></AlertDialogHeader>{deleteError && <p role="alert" className="text-sm text-red-600 dark:text-red-300">{deleteError}</p>}<AlertDialogFooter><AlertDialogCancel disabled={busy}>Cancelar</AlertDialogCancel><Button disabled={busy} onClick={() => void deactivate()}>{busy ? "Desactivando..." : "Desactivar plan"}</Button></AlertDialogFooter></AlertDialogContent></AlertDialog>
+  </div>;
 }

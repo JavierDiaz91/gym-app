@@ -3,11 +3,13 @@ import { ConnectMercadoPagoButton } from "./ConnectMercadoPagoButton";
 import { getPaymentsHistory, getSession } from "@/app/actions";
 import { sql } from "@/lib/db";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
-import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table";
+import { TableCell, TableRow } from "@/components/ui/table";
 import { Badge } from "@/components/ui/badge";
 import { RegistrarPagoDialog } from "./RegistrarPagoDialog";
 import { RegistrarPaseFlexibleDialog } from "./RegistrarPaseFlexibleDialog";
 import { PrintReceiptButton } from "./PrintReceiptButton";
+
+import { PaymentsHistory } from "./payments-history";
 
 interface PagosPageProps {
   searchParams: Promise<{ status?: string }>;
@@ -99,7 +101,7 @@ export default async function PagosPage({ searchParams }: PagosPageProps) {
   };
 
   return (
-    <div className="space-y-6">
+    <div className="mx-auto max-w-7xl space-y-6">
       {/* Banner de Estado de Mercado Pago */}
       {status === "success" && (
         <div className="rounded-lg border border-emerald-500/30 bg-emerald-500/10 p-4 text-emerald-600 dark:text-emerald-400">
@@ -119,9 +121,10 @@ export default async function PagosPage({ searchParams }: PagosPageProps) {
         </div>
       )}
 
-      <div className="flex flex-col items-start gap-3 sm:flex-row sm:items-center sm:justify-between">
+      <div className="flex flex-col items-start gap-4 rounded-2xl border bg-card p-5 sm:flex-row sm:items-center sm:justify-between sm:p-7">
         <div>
-          <h1 className="text-2xl sm:text-3xl font-bold">Historial de Pagos</h1>
+          <p className="mb-2 text-xs font-semibold tracking-widest text-primary">GESTIÓN FINANCIERA</p>
+          <h1 className="text-2xl font-bold tracking-tight sm:text-3xl">Pagos y Cobros</h1>
           <p className="text-muted-foreground">Gestión de cobros y emisión de recibos</p>
         </div>
         <div className="flex gap-2 flex-wrap">
@@ -135,26 +138,19 @@ export default async function PagosPage({ searchParams }: PagosPageProps) {
         </div>
       </div>
 
-      <Card>
-        <CardHeader className="px-3 sm:px-6">
-          <CardTitle>Últimos Cobros Registrados</CardTitle>
+      <Card className="rounded-2xl">
+        <CardHeader className="px-4 sm:px-6">
+          <CardTitle>Historial de cobros</CardTitle>
+          <p className="text-sm text-muted-foreground">Últimos 100 registros como máximo.</p>
         </CardHeader>
-        <CardContent className="px-3 sm:px-6">
-          <div className="hidden lg:block"><Table>
-            <TableHeader>
-              <TableRow>
-                <TableHead>Fecha</TableHead>
-                <TableHead>Socio</TableHead>
-                <TableHead>Plan</TableHead>
-                <TableHead>Método</TableHead>
-                <TableHead className="text-right">Monto</TableHead>
-                <TableHead className="text-center">Comprobante</TableHead>
-              </TableRow>
-            </TableHeader>
-            <TableBody>
-              {payments.length > 0 ? (
-                payments.map((payment: any) => (
-                  <TableRow key={payment.id}>
+        <CardContent className="px-4 sm:px-6">
+          <PaymentsHistory rows={payments.map((payment: any) => ({
+            id: String(payment.id),
+            search: [payment.first_name, payment.last_name, payment.dni, payment.plan_name,
+              payment.payment_method,
+              ({ cash: "Efectivo", transfer: "Transferencia", card: "Tarjeta presencial", mercadopago: "Mercado Pago" } as Record<string, string>)[String(payment.payment_method ?? "").toLowerCase()]
+            ].filter(v => v != null && !["sin dni", "null", "undefined", "-"].includes(String(v).trim().toLowerCase())).join(" "),
+            desktop: (<TableRow key={payment.id} className="hover:bg-muted/40">
                     <TableCell className="text-xs">
                       {formatArgentinaDateTime(payment.payment_date)}
                     </TableCell>
@@ -169,17 +165,9 @@ export default async function PagosPage({ searchParams }: PagosPageProps) {
                     <TableCell className="text-center">
                       <PrintReceiptButton payment={payment} />
                     </TableCell>
-                  </TableRow>
-                ))
-              ) : (
-                <TableRow>
-                  <TableCell colSpan={6} className="text-center text-muted-foreground py-8">
-                    No hay pagos registrados aún.
-                  </TableCell>
-                </TableRow>
-              )}
-            </TableBody>
-          </Table></div><div className="grid gap-2 lg:hidden">{payments.length ? payments.map((payment: any) => <article key={payment.id} className="min-w-0 space-y-1.5 rounded-xl border p-3"><div className="flex flex-wrap justify-between gap-2">{renderMember(payment)}<strong>${Number(payment.amount).toLocaleString("es-AR")}</strong></div><p className="text-xs text-muted-foreground">{formatArgentinaDateTime(payment.payment_date)}</p><p className="text-sm">{payment.plan_name || "N/A"}</p><div className="flex flex-wrap items-center justify-between gap-2">{getMethodBadge(payment.payment_method)}<PrintReceiptButton payment={payment} showLabel /></div></article>) : <p>No hay pagos registrados aún.</p>}</div>
+                  </TableRow>),
+            mobile: (<article key={payment.id} className="min-w-0 space-y-3 rounded-xl border bg-card p-4"><div className="flex flex-wrap justify-between gap-2">{renderMember(payment)}<strong>${Number(payment.amount).toLocaleString("es-AR")}</strong></div><p className="text-xs text-muted-foreground">{formatArgentinaDateTime(payment.payment_date)}</p><p className="text-sm">{payment.plan_name || "N/A"}</p><div className="flex flex-wrap items-center justify-between gap-2">{getMethodBadge(payment.payment_method)}<PrintReceiptButton payment={payment} showLabel /></div></article>),
+          }))} />
         </CardContent>
       </Card>
     </div>

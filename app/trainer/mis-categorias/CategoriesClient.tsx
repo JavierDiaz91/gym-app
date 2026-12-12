@@ -38,7 +38,7 @@ export default function CategoriesClient({ categories }: { categories: Category[
   }
   return <main className="mx-auto max-w-5xl space-y-6 p-4 md:p-8">
     <header className="flex flex-wrap items-center justify-between gap-4 rounded-2xl border border-primary/20 bg-gradient-to-r from-primary/10 to-transparent p-6">
-      <div><p className="text-xs font-bold uppercase tracking-widest text-primary">Trainer Hub · Personalización</p><h1 className="mt-2 text-3xl font-extrabold">Mis categorías</h1><p className="mt-2 max-w-xl text-sm text-muted-foreground">Creá tus propias opciones para organizar las planificaciones. Solo vos vas a verlas al crear una plantilla.</p></div>
+      <div><p className="text-xs font-bold uppercase tracking-widest text-primary">Trainer Hub · Personalización</p><h1 className="mt-2 text-3xl font-extrabold">Mis categorías</h1><p className="mt-2 max-w-xl text-sm text-muted-foreground">Creá tus propias opciones para organizar las planificaciones. Solo vos vas a verlas al crear una plantilla. Las categorías generales habilitadas y las propias del gimnasio aparecen automáticamente en el planificador; no necesitás crearlas nuevamente.</p></div>
       <Link href="/trainer/rutinas/planes" className="rounded-xl border border-primary/30 px-4 py-3 text-sm font-semibold text-primary hover:bg-primary/10">Ir a planificaciones →</Link>
     </header>
     {error && <p role="alert" className="rounded-xl border border-red-500/30 bg-red-500/10 p-3 text-sm text-red-400">{error}</p>}
