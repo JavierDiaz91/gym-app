@@ -22,8 +22,9 @@ export function DashboardInsights({
   );
 
   if (!has("dashboard")) return null;
-  const memberTotal = (data?.members?.active ?? 0) + (data?.members?.inactive ?? 0);
-  const activePercent = memberTotal ? (data!.members!.active / memberTotal) * 100 : 0;
+  const memberTotal = data?.members?.total ?? 0;
+  const activePercent = memberTotal ? ((data?.members?.active ?? 0) / memberTotal) * 100 : 0;
+  const suspendedPercent = memberTotal ? ((data?.members?.suspended ?? 0) / memberTotal) * 100 : 0;
   const money = (value: number) => new Intl.NumberFormat("es-AR", {style: "currency", currency: "ARS"}).format(value);
 
   return (
@@ -130,10 +131,11 @@ export function DashboardInsights({
 
           {data?.members ? (
             <div className="flex flex-wrap items-center justify-center gap-5 sm:justify-start">
-              <div className="relative size-32 shrink-0" role="img" aria-label={`${data.members.active} activos, ${data.members.inactive} inactivos`}>
+              <div className="relative size-32 shrink-0" role="img" aria-label={`${data.members.active} activos, ${data.members.inactive} inactivos, ${data.members.suspended} suspendidos, ${memberTotal} miembros totales`}>
                 <svg viewBox="0 0 120 120" className="size-full -rotate-90" aria-hidden="true">
                   <circle cx="60" cy="60" r="49" fill="none" stroke="var(--muted)" strokeWidth="12" />
                   <circle cx="60" cy="60" r="49" fill="none" stroke="var(--primary)" strokeWidth="12" pathLength="100" strokeDasharray={`${activePercent} 100`} />
+                  <circle cx="60" cy="60" r="49" fill="none" stroke="var(--warning)" strokeWidth="12" pathLength="100" strokeDasharray={`${suspendedPercent} 100`} strokeDashoffset={-activePercent} />
                 </svg>
                 <div className="absolute inset-0 flex flex-col items-center justify-center"><span className="text-2xl font-semibold">{memberTotal}</span><span className="text-xs text-muted-foreground">Miembros</span></div>
               </div>
@@ -147,6 +149,10 @@ export function DashboardInsights({
                   label: "Inactivos",
                   value: data.members.inactive,
                 },
+                {
+                  label: "Suspendidos",
+                  value: data.members.suspended,
+                },
               ].map((member) => (
                 <div
                   key={member.label}
@@ -156,7 +162,7 @@ export function DashboardInsights({
                     {member.label}
                   </p>
 
-                  <p className="mt-2 text-2xl font-semibold tabular-nums">
+                  <p className={`mt-2 text-2xl font-semibold tabular-nums ${member.label === "Suspendidos" ? "text-warning" : ""}`}>
                     {member.value}
                   </p>
                 </div>

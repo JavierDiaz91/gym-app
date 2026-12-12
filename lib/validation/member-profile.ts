@@ -145,21 +145,21 @@ export function validateMemberProfile(
     }
   }
 
-  if (phone && phone.length > 30) {
+  if (phone && phone.length > 20) {
     return {
       success: false,
       error: "El teléfono supera la longitud permitida.",
     };
   }
 
-  if (emergencyPhone && emergencyPhone.length > 30) {
+  if (emergencyPhone && emergencyPhone.length > 20) {
     return {
       success: false,
       error: "El teléfono de emergencia supera la longitud permitida.",
     };
   }
 
-  if (gender && gender.length > 50) {
+  if (gender && gender.length > 20) {
     return {
       success: false,
       error: "El género supera la longitud permitida.",
@@ -173,7 +173,7 @@ export function validateMemberProfile(
     };
   }
 
-  if (emergencyContact && emergencyContact.length > 150) {
+  if (emergencyContact && emergencyContact.length > 100) {
     return {
       success: false,
       error: "El contacto de emergencia supera la longitud permitida.",

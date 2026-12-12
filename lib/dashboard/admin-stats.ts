@@ -35,8 +35,8 @@ export async function getAdminAnalytics() {
       return {active:Number(r.active), upcoming:Number(r.upcoming), expired:Number(r.expired), pending:modules.has('payments') ? Number(r.pending) : null};
     }) : null,
     modules.has('members') ? safe('members', async () => {
-      const [r] = await sql`SELECT count(*) FILTER (WHERE status='active') AS active, count(*) FILTER (WHERE status='inactive') AS inactive FROM public.members WHERE gym_id=${gymId}`;
-      return {active:Number(r.active), inactive:Number(r.inactive)};
+      const [r] = await sql`SELECT count(*) FILTER (WHERE status='active') AS active, count(*) FILTER (WHERE status='inactive') AS inactive, count(*) FILTER (WHERE status='suspended') AS suspended, count(*) AS total FROM public.members WHERE gym_id=${gymId}`;
+      return {active:Number(r.active), inactive:Number(r.inactive), suspended:Number(r.suspended), total:Number(r.total)};
     }) : null,
   ]);
   return {attendance,revenue,alerts,members};

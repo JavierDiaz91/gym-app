@@ -158,20 +158,20 @@ export function MemberActions({ member, memberships: initialMemberships = [], se
             </DialogHeader>
             <div className="grid gap-4 py-4 sm:grid-cols-2">
               {([
-                ["first_name", "Nombre", "text", true],
-                ["last_name", "Apellido", "text", true],
-                ["dni", "DNI (opcional)", "text", false],
-                ["date_of_birth", "Fecha de nacimiento", "date", false],
-                ["gender", "Género (opcional)", "text", false],
-                ["email", "Correo electrónico", "email", true],
-                ["phone", "Teléfono", "tel", false],
-                ["address", "Domicilio", "text", false],
-                ["emergency_contact", "Contacto de emergencia", "text", false],
-                ["emergency_phone", "Teléfono de emergencia", "tel", false],
-              ] as const).map(([key, label, type, required]) => (
+                ["first_name", "Nombre", "text", true, 100],
+                ["last_name", "Apellido", "text", true, 100],
+                ["dni", "DNI (opcional)", "text", false, undefined],
+                ["date_of_birth", "Fecha de nacimiento", "date", false, undefined],
+                ["gender", "Género (opcional)", "text", false, 20],
+                ["email", "Correo electrónico", "email", true, 255],
+                ["phone", "Teléfono", "tel", false, 20],
+                ["address", "Domicilio", "text", false, 250],
+                ["emergency_contact", "Contacto de emergencia", "text", false, 100],
+                ["emergency_phone", "Teléfono de emergencia", "tel", false, 20],
+              ] as const).map(([key, label, type, required, maxLength]) => (
                 <div key={key} className="grid min-w-0 gap-2">
                   <Label htmlFor={key}>{label}</Label>
-                  <Input id={key} type={type} required={required}
+                  <Input id={key} type={type} required={required} maxLength={maxLength}
                     readOnly={key === "email"} disabled={isPending}
                     value={formData[key]}
                     onChange={(e) => setFormData(prev => ({ ...prev, [key]: e.target.value }))} />

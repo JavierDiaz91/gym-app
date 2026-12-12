@@ -56,16 +56,16 @@ export function ProfileForm({ profile }: { profile: ProfileData }) {
         <Field name="lastName" label="Apellido" value={profile.last_name} required maxLength={100} />
         <Field name="dni" label="DNI (opcional)" value={profile.dni} inputMode="numeric" />
         <Field name="dateOfBirth" label="Fecha de nacimiento" value={profile.date_of_birth} type="date" />
-        <Field name="gender" label="Género (opcional)" value={profile.gender} maxLength={50} />
+        <Field name="gender" label="Género (opcional)" value={profile.gender} maxLength={20} />
       </Section>
       <Section title="Información de contacto" icon={<Phone className="size-5" />}>
         <Field name="email" label="Correo de acceso" value={profile.email} type="email" readOnly />
-        <Field name="phone" label="Teléfono" value={profile.phone} type="tel" maxLength={30} />
+        <Field name="phone" label="Teléfono" value={profile.phone} type="tel" maxLength={20} />
         <Field name="address" label="Domicilio" value={profile.address} maxLength={250} />
       </Section>
       <Section title="Contacto de emergencia" icon={<HeartPulse className="size-5" />}>
-        <Field name="emergencyContact" label="Persona de contacto" value={profile.emergency_contact} maxLength={150} />
-        <Field name="emergencyPhone" label="Teléfono de emergencia" value={profile.emergency_phone} type="tel" maxLength={30} />
+        <Field name="emergencyContact" label="Persona de contacto" value={profile.emergency_contact} maxLength={100} />
+        <Field name="emergencyPhone" label="Teléfono de emergencia" value={profile.emergency_phone} type="tel" maxLength={20} />
       </Section>
     </fieldset>
     {message && <div role={message.error ? "alert" : "status"} className={`flex items-center gap-2 rounded-xl border p-3 text-sm ${message.error ? "border-destructive/30 text-destructive" : "border-emerald-500/30 text-emerald-700 dark:text-emerald-400"}`}>{!message.error && <CheckCircle2 className="size-4 shrink-0" />}{message.text}</div>}
