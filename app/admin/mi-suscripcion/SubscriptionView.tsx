@@ -220,8 +220,8 @@ export async function SubscriptionView({
     bank_transfer: "Transferencia bancaria",
     conflict: "Pendiente de verificación",
   };
-  return <div className="mx-auto max-w-7xl space-y-6 pb-8">
-    <header className="border-b border-border pb-5">
+  return <div className="w-full min-w-0 space-y-5 pb-8 sm:space-y-6">
+    <header className="rounded-2xl border border-border bg-gradient-to-br from-primary/5 via-card to-card p-5 sm:p-6">
       <p className="text-xs font-semibold uppercase tracking-[0.2em] text-primary">Kivra SaaS / Facturación</p>
       <h1 className="mt-2 text-2xl font-bold tracking-tight sm:text-3xl">{view === "pending" ? "Facturas pendientes" : view === "bank" ? "Datos bancarios" : view === "history" ? "Historial y recibos" : "Mi suscripción Kivra"}</h1>
       <p className="mt-1 text-sm text-muted-foreground">Administrá el plan, los pagos y los recibos de {gym?.name || "tu gimnasio"}.</p>
@@ -232,7 +232,7 @@ export async function SubscriptionView({
       <Link className="mt-3 inline-block text-sm font-semibold text-primary hover:underline" href={returnedOrder.status === "processed" && returnedOrder.invoice_status === "paid" ? `/admin/mi-suscripcion/comprobante/${returnedOrder.invoice_id}` : "/admin/mi-suscripcion/pendientes"}>Consultar {returnedOrder.status === "processed" && returnedOrder.invoice_status === "paid" ? "recibo" : "factura"} →</Link>
     </section>}
     {view === "summary" && <section className="grid gap-4 lg:grid-cols-3">
-      <div className="rounded-2xl border border-primary/25 bg-card p-5 lg:col-span-2">
+      <div className="rounded-2xl border border-primary/25 bg-gradient-to-br from-primary/5 via-card to-card p-5 shadow-sm sm:p-6 lg:col-span-2">
         <div className="flex flex-wrap items-center justify-between gap-3">
           <p className="text-xs font-semibold uppercase tracking-wider text-primary">Tu plan actual</p>
           {subscription && <span className={`rounded-full border px-3 py-1 text-xs font-semibold ${subscription.status === "active" ? "border-emerald-500/30 bg-emerald-500/10 text-emerald-600 dark:text-emerald-400" : "border-border text-muted-foreground"}`}>{statusLabels[subscription.status] || String(subscription.status)}</span>}
@@ -246,23 +246,23 @@ export async function SubscriptionView({
           <p className="mt-4 text-xs text-muted-foreground">Período vigente: {date(subscription.current_period_start)} al {date(subscription.current_period_end)}</p>
         </> : <p className="mt-4 text-sm text-muted-foreground">Todavía no hay una suscripción asignada.</p>}
       </div>
-      <div className="flex flex-col justify-between rounded-2xl border border-border bg-card p-5">
+      <div className="flex flex-col justify-between rounded-2xl border border-border bg-card p-5 shadow-sm sm:p-6">
         <div><p className="text-xs font-semibold uppercase tracking-wider text-muted-foreground">Saldo pendiente</p><p className="mt-3 text-3xl font-bold tracking-tight tabular-nums">{money(total)}</p><p className="mt-2 text-sm text-muted-foreground">{open.length} {open.length === 1 ? "comprobante pendiente" : "comprobantes pendientes"}</p></div>
         <a href="/admin/mi-suscripcion/pendientes" className="mt-5 text-sm font-semibold text-primary hover:underline">Consultar comprobantes →</a>
       </div>
     </section>}
-    {view === "bank" && bankEnabled && <section className="rounded-2xl border border-border bg-card p-5">
+    {view === "bank" && bankEnabled && <section className="rounded-2xl border border-border bg-card p-5 shadow-sm sm:p-6">
       <div className="flex flex-wrap items-center justify-between gap-2"><h2 className="text-lg font-semibold">Datos para transferencia</h2><span className="rounded-full border border-border px-3 py-1 text-xs text-muted-foreground">Acreditación manual</span></div>
       <p className="mt-1 text-sm text-muted-foreground">Transferí a esta cuenta y adjuntá el comprobante desde el cobro correspondiente.</p>
-      <dl className="mt-4 grid gap-3 sm:grid-cols-2 xl:grid-cols-4">{[["Banco",bank.bank_name],["Titular",bank.bank_account_holder],["CBU / CVU",bank.bank_cbu],["Alias",bank.bank_alias]].filter(([,value])=>value).map(([label,value])=><div key={String(label)} className="min-w-0 rounded-xl border border-border bg-background/40 p-3"><dt className="text-xs text-muted-foreground">{String(label)}</dt><dd className="mt-1 break-all text-sm font-semibold">{String(value)}</dd></div>)}</dl>
+      <dl className="mt-5 grid gap-3 sm:grid-cols-2">{[["Banco",bank.bank_name],["Titular",bank.bank_account_holder],["CBU / CVU",bank.bank_cbu],["Alias",bank.bank_alias]].filter(([,value])=>value).map(([label,value])=><div key={String(label)} className="min-w-0 rounded-xl border border-border bg-muted/30 p-4"><dt className="text-xs text-muted-foreground">{String(label)}</dt><dd className="mt-1 break-all text-sm font-semibold">{String(value)}</dd></div>)}</dl>
     </section>}
     {view === "bank" && !bankEnabled && <p className="rounded-xl border border-border p-5 text-muted-foreground">Las transferencias bancarias no están disponibles.</p>}
     {!mpEnabled && !bankEnabled && open.length > 0 && <p className="rounded-xl border border-border p-4 text-sm text-muted-foreground">No hay medios de pago disponibles por el momento. Contactá a Kivra.</p>}
-    {view === "summary" && <section className="grid gap-4 sm:grid-cols-3">{[["Facturas pendientes",String(open.length),"pendientes"],["Datos bancarios",bankEnabled ? "Disponible" : "No disponible","datos-bancarios"],["Historial y recibos",String(paidCount)+" pagos confirmados","historial"]].map(([label,value,slug])=><Link key={slug} href={`/admin/mi-suscripcion/${slug}`} className="rounded-xl border border-border bg-card p-5 hover:border-primary/50"><p className="text-sm font-semibold">{label}</p><p className="mt-2 text-lg font-bold">{value}</p><p className="mt-3 text-xs text-primary">Consultar →</p></Link>)}</section>}
-    {(view === "pending" || view === "history") && <section id="comprobantes" className="scroll-mt-6 rounded-2xl border border-border bg-card p-4 sm:p-5">
+    {view === "summary" && <section className="grid gap-4 sm:grid-cols-3">{[["Facturas pendientes",String(open.length),"pendientes"],["Datos bancarios",bankEnabled ? "Disponible" : "No disponible","datos-bancarios"],["Historial y recibos",String(paidCount)+" pagos confirmados","historial"]].map(([label,value,slug])=><Link key={slug} href={`/admin/mi-suscripcion/${slug}`} className="rounded-2xl border border-border bg-card p-5 shadow-sm transition-colors hover:border-primary/50 hover:bg-primary/5"><p className="text-sm font-semibold">{label}</p><p className="mt-2 text-xl font-bold">{value}</p><p className="mt-3 text-sm font-medium text-primary">Consultar →</p></Link>)}</section>}
+    {(view === "pending" || view === "history") && <section id="comprobantes" className="scroll-mt-6 rounded-2xl border border-border bg-card p-4 shadow-sm sm:p-6">
       <div className="flex flex-wrap items-center justify-between gap-2"><h2 className="text-lg font-semibold">Comprobantes e historial de cobros</h2><span className="text-xs text-muted-foreground">{visibleCount} registros</span></div>
       <p className="mt-1 text-sm text-muted-foreground">Consultá tus pagos y descargá los recibos comerciales. No son facturas fiscales.</p>
-      {visibleInvoices.length === 0 ? <p className="mt-5 rounded-xl border border-dashed border-border p-5 text-sm text-muted-foreground">Todavía no hay comprobantes disponibles.</p> : <div className="mt-5 space-y-3">
+      {visibleInvoices.length === 0 ? <p className="mt-5 rounded-xl border border-dashed border-border bg-muted/20 px-5 py-10 text-center text-sm text-muted-foreground">Todavía no hay comprobantes disponibles.</p> : <div className="mt-5 space-y-3">
       {[...visibleInvoices].sort((a,b)=>Number(["pending","overdue"].includes(b.status))-Number(["pending","overdue"].includes(a.status))).map(i => {
         const payable = ["pending","overdue"].includes(i.status);
         const reviewing = payable && i.transfer_pending;
@@ -275,7 +275,7 @@ export async function SubscriptionView({
           hasOrder ? (canResume ? "Pago iniciado" : "En verificación") :
           i.status === "overdue" ? "Vencido" : i.status === "cancelled" ? "Cancelado" : "Pendiente";
         const tone = i.status === "paid" ? "border-emerald-500/30 bg-emerald-500/10 text-emerald-600 dark:text-emerald-400" : payable ? "border-amber-500/30 bg-amber-500/10 text-amber-700 dark:text-amber-400" : "border-border text-muted-foreground";
-        return <article key={i.id} className="rounded-xl border border-border bg-background/30 p-4">
+        return <article key={i.id} className="rounded-xl border border-border bg-background/40 p-3 sm:p-4">
           <div className="grid gap-4 sm:grid-cols-[1fr_auto] sm:items-start">
             <div><div className="flex flex-wrap items-center gap-2"><p className="font-semibold">KIV-{String(i.id).padStart(6,"0")}</p><span className={`rounded-full border px-2.5 py-0.5 text-xs font-medium ${tone}`}>{label}</span></div>
               <p className="mt-2 text-xs text-muted-foreground">{i.period_start && i.period_end ? `Período: ${date(i.period_start)} – ${date(i.period_end)}` : "Sin período asociado"}</p>
@@ -295,10 +295,10 @@ export async function SubscriptionView({
           </div>
           {reviewing && <p className="mt-3 rounded-lg bg-amber-500/10 p-3 text-xs text-amber-700 dark:text-amber-400">Recibimos tu comprobante. Kivra verificará la acreditación bancaria.</p>}
           {hasOrder && <p className="mt-3 rounded-lg bg-muted p-3 text-xs text-muted-foreground">{canResume && mpEnabled ? "Ya existe una orden de Mercado Pago. Podés continuar el mismo checkout." : "Existe una operación asociada a esta factura. Consultá su estado antes de realizar otro pago."}</p>}
-          {i.status !== "cancelled" && <div className="mt-4 flex flex-wrap items-center gap-3 border-t border-border pt-3">
+          {i.status !== "cancelled" && <div className="mt-3 flex flex-wrap items-center gap-2 border-t border-border pt-2">
             {mpEnabled && payable && !reviewing && (!hasOrder || canResume) && <SaaSCheckoutButton invoiceId={Number(i.id)} resume={canResume} />}
             {bankEnabled && payable && !reviewing && !hasOrder && <TransferButton invoiceId={Number(i.id)} amount={money(i.amount)} />}
-            <Link className="inline-flex rounded-lg border border-border px-3 py-2 text-sm font-semibold text-primary hover:bg-primary/10 sm:ml-auto" href={`/admin/mi-suscripcion/comprobante/${i.id}`}>{i.status === "paid" ? "Ver recibo" : "Ver aviso"}</Link>
+            <Link className="inline-flex items-center justify-center rounded-lg border border-primary/20 bg-primary/5 px-3 py-2 text-sm font-semibold text-primary hover:bg-primary/10 sm:ml-auto" href={`/admin/mi-suscripcion/comprobante/${i.id}`}>{i.status === "paid" ? "Ver recibo" : "Ver aviso"}</Link>
           </div>}
         </article>;
       })}</div>}

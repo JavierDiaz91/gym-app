@@ -8,7 +8,7 @@ import { createTrainingPlan, type PlanInput } from "./actions";
 type Plan = { id: number; title: string; description: string; durationWeeks: number; status: string; version: number };
 const fieldStyle = "mt-2 w-full rounded-xl border border-slate-300 bg-background px-3 py-2.5 text-sm outline-none transition focus:border-primary focus:ring-2 focus:ring-primary/20 dark:border-slate-700";
 const initial: PlanInput = { title:"", description:"", durationWeeks:4, discipline:"", objective:"", level:"", audience:"" };
-export default function PlanesClient({ plans, categories, setupError }: { plans: Plan[]; categories: {dimension:string;slug:string;label:string}[]; setupError?: string }) {
+export default function PlanesClient({ plans, categories, setupError }: { plans: Plan[]; categories: {id:string;dimension:string;slug:string;label:string;origin:string}[]; setupError?: string }) {
   const router = useRouter();
   const [form, setForm] = useState<PlanInput>(initial);
   const [pending, startTransition] = useTransition();
@@ -22,7 +22,7 @@ export default function PlanesClient({ plans, categories, setupError }: { plans:
     startTransition(async () => {
       const completed = { ...form };
       for (const key of ["discipline","objective","level","audience"] as const) {
-        if (!byDimension(key).some(c => c.slug === completed[key])) completed[key] = byDimension(key)[0]?.slug || "";
+        if (!byDimension(key).some(c => c.id === completed[key])) completed[key] = byDimension(key)[0]?.id || "";
       }
       const result = await createTrainingPlan(completed);
       if (!result.success) { setError(result.error || "No se pudo guardar"); return; }
@@ -34,7 +34,7 @@ export default function PlanesClient({ plans, categories, setupError }: { plans:
     <main className="mx-auto max-w-6xl space-y-7 p-4 text-foreground md:p-8">
       <header className="flex flex-wrap items-center justify-between gap-5 rounded-2xl border border-primary/20 bg-gradient-to-r from-primary/10 via-sky-500/5 to-transparent p-6 md:p-7"><div className="space-y-2"><p className="text-xs font-bold uppercase tracking-widest text-primary">PANEL ENTRENADOR · PLANIFICADOR</p><h1 className="text-3xl font-extrabold tracking-tight md:text-4xl">Planificador deportivo</h1><p className="max-w-xl text-sm leading-relaxed text-muted-foreground">Creá planes por semanas y días. Combiná fuerza, calentamiento y circuitos en una sola planificación.</p><p className="text-xs font-semibold text-primary">{plans.length} {plans.length === 1 ? "rutina disponible" : "rutinas disponibles"}</p></div><button type="button" disabled={!!setupError} onClick={() => setShowForm((v) => !v)} className="rounded-xl bg-primary px-5 py-3 text-sm font-bold text-slate-950 transition hover:bg-primary disabled:opacity-50">{showForm ? "Cancelar" : "+ Nueva planificación"}</button></header>
       {setupError && <p role="alert" className="rounded-lg border border-amber-500 p-4 text-sm">{setupError}</p>}
-      {!setupError && categories.length===0 && <p className="rounded-lg border p-4">Para crear una rutina, primero necesitás categorías básicas. <Link className="font-bold text-primary underline" href="/trainer/mis-categorias">Configurar categorías</Link> antes de crear una plantilla.</p>}
+      {!setupError && (["discipline","objective","level","audience"] as const).some(key=>byDimension(key).length===0) && <p className="rounded-lg border p-4">Para crear una rutina, primero necesitás categorías básicas. <Link className="font-bold text-primary underline" href="/trainer/mis-categorias">Configurar categorías</Link> antes de crear una plantilla.</p>}
       {showForm && !setupError && <form onSubmit={submit} className="space-y-4 rounded-2xl border border-slate-300 bg-muted/10 p-4 shadow-sm dark:border-slate-700 md:p-5">
         <div className="border-b border-slate-300/60 pb-3 dark:border-slate-700"><p className="mb-1 text-xs font-bold uppercase tracking-widest text-primary">Nueva planificación · Paso 1 de 3</p><h2 className="text-xl font-bold">Configurá tu plan</h2><p className="mt-1 text-sm text-muted-foreground">Indicá el nombre y las semanas. Después organizás los días, ejercicios y circuitos.</p></div>
         <div className="grid max-w-3xl gap-3 sm:grid-cols-[minmax(0,1fr)_112px]">
@@ -56,7 +56,7 @@ export default function PlanesClient({ plans, categories, setupError }: { plans:
           <p className="mt-2 text-xs text-muted-foreground">Si no elegís categorías, se utilizará la primera disponible en cada grupo.</p>
           <div className="mt-3 grid grid-cols-1 gap-3 sm:grid-cols-2">
             {(["discipline","objective","level","audience"] as const).map((key) => <label key={key} className="text-sm font-semibold">{({discipline:"Disciplina",objective:"Objetivo",level:"Nivel",audience:"Dirigido a"})[key]}
-              <select value={form[key]} onChange={(e)=>change(key,e.target.value)} className={fieldStyle}><option value="">Automático</option>{byDimension(key).map(c=><option key={c.slug} value={c.slug}>{c.label}</option>)}</select>
+              <select value={form[key]} onChange={(e)=>change(key,e.target.value)} className={fieldStyle}><option value="">Automático</option>{byDimension(key).map(c=><option key={c.id} value={c.id}>{c.label}{byDimension(key).filter(other=>other.label.trim().toLowerCase()===c.label.trim().toLowerCase()).length>1 ? ` (${c.origin})` : ""}</option>)}</select>
             </label>)}
           </div>
           <Link href="/trainer/mis-categorias" className="mt-3 inline-block text-xs font-semibold text-primary underline">Administrar categorías</Link>

@@ -55,38 +55,34 @@ export async function createTrainingPlan(input: PlanInput): Promise<{ success: b
         !Number.isInteger(duration) || duration < 1 || duration > 52) {
       return { success: false, error: "Título o duración inválidos" };
     }
-    const choices: Array<[string, string]> = [
-      ["discipline", input.discipline], ["objective", input.objective],
-      ["level", input.level], ["audience", input.audience],
-    ];
-    if (choices.some(([dim, value]) => !dimensions.includes(dim as typeof dimensions[number]) || !value || value.length > 100)) {
+    const choices = dimensions.map(dimension => ({ dimension, id: input[dimension] }));
+    if (choices.some(({id}) => typeof id !== "string" || !/^[1-9][0-9]{0,18}$/.test(id) || BigInt(id) > BigInt("9223372036854775807"))) {
       return { success: false, error: "Categoría inválida" };
     }
-    // A single SQL statement guarantees atomic plan+category insertion.
-    // Categories must already exist in training_categories (global or gym-local).
-    const categoryRows = await sql`
-      SELECT id, dimension, slug FROM training_categories
-      WHERE is_active = TRUE AND gym_id = ${gymId} AND trainer_id = ${trainerId}
-    `;
-    const categoryIds = choices.map(([dim, slug]) =>
-      categoryRows.find((c) => c.dimension === dim && c.slug === slug)?.id
-    );
-    if (categoryIds.some((id) => id == null)) {
-      return { success: false, error: "Faltan categorías iniciales en la base. Ejecutar la migración y su seed primero." };
-    }
-    const ids = categoryIds.map(Number);
     const created = await sql`
-      WITH inserted AS (
+      WITH selected AS (
+        SELECT c.id FROM training_categories c
+        JOIN jsonb_to_recordset(${JSON.stringify(choices)}::jsonb)
+          AS choice(dimension text, id bigint)
+          ON c.id = choice.id AND c.dimension = choice.dimension
+        WHERE c.is_active = TRUE AND (
+        (c.gym_id IS NULL AND c.trainer_id IS NULL AND EXISTS (
+          SELECT 1 FROM training_category_preferences p
+          WHERE p.category_id = c.id AND p.gym_id = ${gymId} AND p.is_enabled = TRUE
+        )) OR (c.gym_id = ${gymId} AND (c.trainer_id IS NULL OR c.trainer_id = ${trainerId}))
+      )
+      ), inserted AS (
         INSERT INTO training_plans (gym_id, trainer_id, title, description, duration_weeks, draft_jsonb)
-        VALUES (${gymId}, ${trainerId}, ${title}, ${description}, ${duration},
-          '{"days":[{"title":"Día 1","modality":"strength","blocks":[]}]}'::jsonb)
+        SELECT ${gymId}, ${trainerId}, ${title}, ${description}, ${duration},
+          '{"days":[{"title":"Día 1","modality":"strength","blocks":[]}]}'::jsonb
+        WHERE (SELECT COUNT(*) FROM selected) = 4
         RETURNING id
       )
       INSERT INTO training_plan_categories (plan_id, category_id)
-      SELECT inserted.id, categories.id
-      FROM inserted CROSS JOIN unnest(${ids}::bigint[]) AS categories(id)
+      SELECT inserted.id, selected.id FROM inserted CROSS JOIN selected
       RETURNING plan_id
     `;
+    if (!created.length) return { success: false, error: "Una categoría ya no está disponible. Actualizá el listado." };
     revalidatePath("/trainer/rutinas/planes");
     return { success: true, id: Number(created[0].plan_id) };
   } catch (error) {
@@ -271,14 +267,22 @@ export async function listExerciseImages() {
 
 
 export async function listEnabledTrainingCategories() {
- const {gymId,trainerId}=await trainerContext();
- const rows=await sql`
- SELECT c.dimension,c.slug,c.label
- FROM training_categories c
- WHERE c.is_active=TRUE AND c.gym_id=${gymId} AND c.trainer_id=${trainerId}
- ORDER BY c.dimension,c.label
- `;
- return rows.map(r=>({dimension:String(r.dimension),slug:String(r.slug),label:String(r.label)}));
+  const { gymId, trainerId } = await trainerContext();
+  const rows = await sql`
+    SELECT c.id::text AS id, c.dimension, c.slug, c.label,
+      CASE WHEN c.gym_id IS NULL THEN 'General de Kivra'
+           WHEN c.trainer_id IS NULL THEN 'Gimnasio'
+           ELSE 'Personal' END AS origin
+    FROM training_categories c
+    WHERE c.is_active = TRUE AND (
+        (c.gym_id IS NULL AND c.trainer_id IS NULL AND EXISTS (
+          SELECT 1 FROM training_category_preferences p
+          WHERE p.category_id = c.id AND p.gym_id = ${gymId} AND p.is_enabled = TRUE
+        )) OR (c.gym_id = ${gymId} AND (c.trainer_id IS NULL OR c.trainer_id = ${trainerId}))
+      )
+    ORDER BY c.dimension, c.label, c.id
+  `;
+  return rows.map(r => ({ id: String(r.id), dimension: String(r.dimension), slug: String(r.slug), label: String(r.label), origin: String(r.origin) }));
 }
 
 export async function createTrainerCategory(dimension: string, labelInput: string) {

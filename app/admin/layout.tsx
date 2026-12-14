@@ -64,19 +64,19 @@ export default async function AdminLayout({
 }
 
   return (
-    <div className="relative flex min-h-screen min-w-0 flex-col lg:flex-row bg-background text-foreground antialiased selection:bg-primary/20">
+    <div className="relative flex min-h-dvh min-w-0 flex-col lg:flex-row bg-background text-foreground antialiased selection:bg-primary/20">
       {/* Luz Ambiental sutil en la esquina superior derecha */}
       <div 
         aria-hidden="true" 
-        className="pointer-events-none fixed top-0 right-0 -z-0 h-[400px] w-[min(400px,100vw)] bg-primary/10 blur-[140px] rounded-full"
+        className="pointer-events-none fixed top-0 right-0 -z-0 h-[400px] w-[min(400px,100vw)] bg-primary/5 blur-[140px] rounded-full"
       />
 
       {/* Sidebar Navigation */}
       <AdminSidebar userRole={session.role} userEmail={session.email} gymName={gymName} showClasses={showClasses} enabledModules={enabledModules} />
 
       {/* Contenido Principal */}
-      <main className="kivra-admin-content relative z-10 w-full min-w-0 flex-1 p-3 sm:p-5 lg:p-8">
-        <div className="mx-auto w-full min-w-0 max-w-7xl space-y-4 sm:space-y-6">
+      <main className="kivra-admin-content relative z-10 w-full min-w-0 flex-1 p-3 sm:p-6 lg:p-6 2xl:p-8">
+        <div className="mx-auto w-full min-w-0 max-w-[1600px] space-y-4 sm:space-y-5">
           {session.role === "admin" && <AdminHeader gymName={gymName || "Mi gimnasio"} />}
           {children}
         </div>
