@@ -58,31 +58,31 @@ export default function NuevoMiembroPage() {
   }
 
   return (
-    <div className="space-y-6 max-w-2xl">
-      <div className="flex items-center gap-4">
+    <div className="mx-auto w-full max-w-3xl space-y-5">
+      <div className="flex items-center gap-4 rounded-2xl border bg-gradient-to-br from-card to-muted/30 p-4 sm:p-6">
         <Button variant="ghost" size="icon" asChild>
           <Link href="/admin/miembros">
             <ArrowLeft className="w-5 h-5" />
           </Link>
         </Button>
         <div>
-          <h1 
-            className="text-3xl font-bold"
+          <h1
+            className="text-2xl sm:text-3xl font-bold tracking-tight"
             style={{ fontFamily: "var(--font-heading)" }}
           >
-            Nuevo Miembro
+            Nuevo miembro
           </h1>
           <p className="text-muted-foreground">
-            Registra un nuevo miembro en el gimnasio
+            Registrá un nuevo miembro en el gimnasio
           </p>
         </div>
       </div>
 
-      <Card>
+      <Card className="rounded-2xl border bg-card shadow-sm">
         <CardHeader>
-          <CardTitle>Informacion del Miembro</CardTitle>
+          <CardTitle>Información del miembro</CardTitle>
           <CardDescription>
-            Completa los datos del nuevo miembro
+            Completá los datos del nuevo miembro.
           </CardDescription>
         </CardHeader>
         <CardContent>
@@ -93,7 +93,8 @@ export default function NuevoMiembroPage() {
               </Alert>
             )}
 
-            <div className="grid grid-cols-2 gap-4">
+            <h2 className="text-sm font-semibold text-primary">Datos personales</h2>
+            <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
               <div className="space-y-2">
                 <Label htmlFor="firstName">Nombre</Label>
                 <Input
@@ -126,7 +127,7 @@ export default function NuevoMiembroPage() {
             </div>
 
             <div className="space-y-2">
-              <Label htmlFor="phone">Telefono</Label>
+              <Label htmlFor="phone">Teléfono</Label>
               <Input
                 id="phone"
                 name="phone"
@@ -135,7 +136,9 @@ export default function NuevoMiembroPage() {
               />
             </div>
 
-            {/* SELECCIÓN DE PLAN / MEMBRESÍA */}
+            <div className="border-t pt-4">
+              <h2 className="text-sm font-semibold text-primary">Membresía</h2>
+            </div>
             <div className="space-y-2">
               <Label htmlFor="planId">Membresía Inicial (Opcional)</Label>
               <select
@@ -144,7 +147,7 @@ export default function NuevoMiembroPage() {
                 disabled={loadingPlans}
                 className="flex h-10 w-full rounded-md border border-input bg-background px-3 py-2 text-sm ring-offset-background file:border-0 file:bg-transparent file:text-sm file:font-medium placeholder:text-muted-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2 disabled:cursor-not-allowed disabled:opacity-50"
               >
-                <option value="">Sin membresía inicial</option>
+                <option value="">{loadingPlans ? "Cargando planes..." : "Sin membresía inicial"}</option>
                 {plans.map((plan) => (
                   <option key={plan.id} value={plan.id}>
                     {plan.name} - ${Number(plan.price).toLocaleString("es-AR")}
@@ -153,19 +156,20 @@ export default function NuevoMiembroPage() {
               </select>
             </div>
 
+            <div className="border-t pt-4"><h2 className="text-sm font-semibold text-primary">Información complementaria</h2></div>
             <div className="space-y-2">
-              <Label htmlFor="emergencyContact">Contacto de Emergencia</Label>
+              <Label htmlFor="emergencyContact">Contacto de emergencia (opcional)</Label>
               <Input
                 id="emergencyContact"
                 name="emergencyContact"
-                placeholder="Nombre y telefono"
+                placeholder="Nombre y teléfono"
               />
             </div>
 
-            <div className="flex gap-4 pt-4">
+            <div className="flex flex-col gap-3 border-t pt-4 sm:flex-row sm:justify-end">
               <Button type="submit" disabled={loading}>
                 {loading && <Loader2 className="mr-2 h-4 w-4 animate-spin" />}
-                Registrar Miembro
+                {loading ? "Registrando..." : "Registrar miembro"}
               </Button>
               <Button type="button" variant="outline" asChild>
                 <Link href="/admin/miembros">Cancelar</Link>

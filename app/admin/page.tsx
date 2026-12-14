@@ -1,8 +1,14 @@
+import { getAdminAnalytics } from "@/lib/dashboard/admin-stats";
+import { DashboardInsights } from "@/components/admin/dashboard-insights";
 import { sql } from "@/lib/db";
 import { getDashboardStats, getGymsAction, getSession } from "@/app/actions";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { Button } from "@/components/ui/button";
 import {
+  ArrowUpRight,
+  CalendarDays,
+  CreditCard,
+  Wallet,
   Ban,
   Building2,
   Dumbbell,
@@ -186,35 +192,59 @@ export default async function AdminDashboardPage() {
     redirect("/login");
   }
 
+  const [gym] = await sql`SELECT name FROM public.gyms WHERE id = ${session.gymId} LIMIT 1`;
+  const gymName = String(gym?.name || "Mi gimnasio");
+  const today = new Intl.DateTimeFormat("es-AR", { dateStyle: "long", timeZone: "America/Argentina/Buenos_Aires" }).format(new Date());
   const permissions = await sql`SELECT module_code FROM public.saas_module_roles WHERE role = 'admin' AND public.kivra_gym_module_enabled(${session.gymId}::integer, module_code, 'admin')`;
   const enabledModules = permissions.map(row => String(row.module_code));
-  const stats = await getDashboardStats();
+  const [stats, analytics] = await Promise.all([getDashboardStats(), getAdminAnalytics()]);
+  if (analytics?.revenue?.length) stats.monthlyRevenue = analytics.revenue[analytics.revenue.length - 1].total;
+  if (analytics?.alerts) stats.activeSubscriptions = analytics.alerts.active;
   const showAttendance = enabledModules.includes("attendance");
   const showMembers = enabledModules.includes("members");
+  const showPayments = enabledModules.includes("payments");
+  const showMemberships = enabledModules.includes("memberships");
 
   return (
-    <div className="space-y-8">
-      <KpiSection stats={stats} enabledModules={enabledModules} />
-      { (showAttendance || showMembers) && (
-
-      <Card>
-        <CardHeader>
-          <CardTitle className="text-lg">Acciones Frecuentes</CardTitle>
-        </CardHeader>
-        <CardContent className="flex flex-wrap gap-4">
-          {showAttendance && <Button asChild>
-            <Link href="/admin/asistencias">
-              <UserCheck className="mr-2 h-4 w-4" /> Control de Asistencias
-            </Link>
-          </Button>}
-          {showMembers && <Button asChild variant="outline">
-            <Link href="/admin/miembros">
-              <Users className="mr-2 h-4 w-4" /> Ver Miembros
-            </Link>
-          </Button>}
-        </CardContent>
-      </Card>)}
-      {!enabledModules.some(code => ["members", "memberships", "attendance", "payments"].includes(code)) && <p className="text-muted-foreground">No hay indicadores operativos habilitados.</p>}
+    <div className="min-w-0 space-y-6 sm:space-y-8">
+      <section className="relative isolate overflow-hidden rounded-2xl border border-primary/20 bg-card px-5 py-5 sm:px-7">
+        <div aria-hidden="true" className="pointer-events-none absolute inset-0 -z-10 bg-gradient-to-l from-primary/15 to-transparent" />
+        <div className="flex flex-col gap-4 sm:flex-row sm:items-center sm:justify-between">
+          <div className="min-w-0">
+            <p className="text-xs font-semibold uppercase tracking-[0.18em] text-primary">Kivra · Gestión inteligente</p>
+            <h1 className="mt-2 break-words font-semibold tracking-tight">¡Hola, {gymName}!</h1>
+            <p className="mt-1 text-sm text-muted-foreground">Tu gimnasio, bajo control.</p>
+          </div>
+          <div className="flex w-fit shrink-0 items-center gap-2 rounded-xl border bg-card/80 px-3 py-2 text-xs text-muted-foreground"><CalendarDays className="size-4 text-primary" />{today}</div>
+        </div>
+      </section>
+      <section aria-label="Indicadores operativos" className="space-y-3">
+        <h2 className="text-base font-semibold tracking-tight">Resumen operativo</h2>
+        <KpiSection stats={stats} enabledModules={enabledModules.filter(code => code !== "payments" || analytics?.revenue != null).filter(code => code !== "memberships" || analytics?.alerts != null)} />
+        {!enabledModules.some(code => ["members", "memberships", "attendance", "payments"].includes(code)) && (
+          <p className="rounded-xl border border-dashed p-5 text-sm text-muted-foreground">No hay indicadores operativos habilitados.</p>
+        )}
+      </section>
+      <DashboardInsights data={analytics} modules={enabledModules} />
+      {(showAttendance || showMembers || showPayments || showMemberships) && (
+        <section className="space-y-3">
+          <h2 className="text-base font-semibold tracking-tight">Acciones frecuentes</h2>
+          <div className="grid gap-3 sm:grid-cols-2 xl:grid-cols-4">
+            {[
+              { enabled: showAttendance, href: "/admin/asistencias", title: "Asistencias", detail: "Control de ingresos", icon: UserCheck },
+              { enabled: showMembers, href: "/admin/miembros", title: "Miembros", detail: "Gestionar clientes", icon: Users },
+              { enabled: showPayments, href: "/admin/pagos", title: "Pagos y cobros", detail: "Gestionar recaudación", icon: Wallet },
+              { enabled: showMemberships, href: "/admin/membresias", title: "Membresías", detail: "Gestionar suscripciones", icon: CreditCard },
+            ].filter(item => item.enabled).map(({href,title,detail,icon: Icon}) => (
+              <Link key={href} href={href} className="group flex min-w-0 items-center gap-3 rounded-2xl border bg-card p-4 transition-colors hover:border-primary/50 focus-visible:outline-2 focus-visible:outline-ring">
+                <span className="flex size-10 shrink-0 items-center justify-center rounded-xl bg-primary/10 text-primary"><Icon className="size-5" /></span>
+                <span className="min-w-0 flex-1"><span className="block text-sm font-semibold">{title}</span><span className="mt-1 block text-xs text-muted-foreground">{detail}</span></span>
+                <ArrowUpRight aria-hidden="true" className="size-4 shrink-0 text-primary" />
+              </Link>
+            ))}
+          </div>
+        </section>
+      )}
     </div>
   );
 }

@@ -16,7 +16,7 @@ export function KpiSection({ stats, enabledModules }: { stats: KpiStats; enabled
       subtitle: "Clientes registrados activos",
       icon: Users,
       badgeColor: "bg-info/15 text-info",
-      topBar: "bg-info",
+      glow: "from-info/10",
       hoverBorder: "hover:border-info/40",
     },
     {
@@ -26,7 +26,7 @@ export function KpiSection({ stats, enabledModules }: { stats: KpiStats; enabled
       subtitle: "Pases/Planes al día",
       icon: CreditCard,
       badgeColor: "bg-purple/15 text-purple",
-      topBar: "bg-purple",
+      glow: "from-purple/10",
       hoverBorder: "hover:border-purple/40",
     },
     {
@@ -36,7 +36,7 @@ export function KpiSection({ stats, enabledModules }: { stats: KpiStats; enabled
       subtitle: "Ingresos de la jornada",
       icon: UserCheck,
       badgeColor: "bg-warning/15 text-warning",
-      topBar: "bg-warning",
+      glow: "from-warning/10",
       hoverBorder: "hover:border-warning/40",
     },
     {
@@ -46,39 +46,38 @@ export function KpiSection({ stats, enabledModules }: { stats: KpiStats; enabled
       subtitle: "Recaudación acumulada",
       icon: DollarSign,
       badgeColor: "bg-success/15 text-success",
-      topBar: "bg-success",
+      glow: "from-success/10",
       hoverBorder: "hover:border-success/40",
     },
   ].filter(kpi => !enabledModules || enabledModules.includes(kpi.module));
   if (!kpis.length) return null;
-  const columns = ["", "grid-cols-1", "grid-cols-1 sm:grid-cols-2", "grid-cols-1 sm:grid-cols-2 xl:grid-cols-3", "grid-cols-2 xl:grid-cols-4"][kpis.length];
+  const columns = ["", "grid-cols-1", "grid-cols-1 sm:grid-cols-2", "grid-cols-1 sm:grid-cols-2 xl:grid-cols-3", "grid-cols-1 min-[420px]:grid-cols-2 xl:grid-cols-4"][kpis.length];
 
   return (
-    <div className={`grid ${columns} gap-2 sm:gap-4`}>
-      {kpis.map((kpi, index) => {
+    <div className={`grid ${columns} gap-3 sm:gap-4`}>
+      {kpis.map((kpi) => {
         const Icon = kpi.icon;
         return (
           <div
-            key={index}
-            className={`relative min-w-0 overflow-hidden rounded-xl border bg-card p-3 sm:p-5 text-card-foreground shadow-xs transition-all duration-300 ${kpi.hoverBorder}`}
+            key={kpi.module}
+            className={`relative min-w-0 overflow-hidden rounded-2xl border bg-card p-4 sm:p-4 text-card-foreground shadow-sm transition-colors duration-200 ${kpi.hoverBorder}`}
           >
-            {/* Tira superior de acento de color */}
-            <div className={`absolute top-0 left-0 right-0 h-1 ${kpi.topBar}`} />
+            <div aria-hidden="true" className={`pointer-events-none absolute inset-0 bg-gradient-to-bl ${kpi.glow} to-transparent`} />
 
-            <div className="flex flex-col-reverse items-start gap-2 sm:flex-row sm:items-center sm:justify-between">
-              <span className="text-[11px] leading-tight font-semibold text-muted-foreground uppercase sm:text-xs sm:tracking-wider">
+            <div className="relative flex items-start justify-between gap-2">
+              <span className="text-xs leading-snug font-medium text-muted-foreground sm:text-sm">
                 {kpi.title}
               </span>
-              <div className={`shrink-0 p-1.5 sm:p-2.5 rounded-lg ${kpi.badgeColor}`}>
+              <div className={`shrink-0 p-2.5 rounded-xl ${kpi.badgeColor}`}>
                 <Icon className="w-5 h-5" />
               </div>
             </div>
 
-            <div className="mt-2 sm:mt-3">
-              <div className="break-all text-xl sm:text-3xl font-extrabold tracking-tight text-foreground">
+            <div className="relative mt-3">
+              <div className="break-words text-2xl sm:text-3xl font-semibold tabular-nums tracking-tight text-foreground">
                 {kpi.value}
               </div>
-              <p className="hidden sm:block text-xs text-muted-foreground mt-1">
+              <p className="text-xs text-muted-foreground mt-1">
                 {kpi.subtitle}
               </p>
             </div>

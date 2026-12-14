@@ -10,7 +10,7 @@ import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { Switch } from "@/components/ui/switch";
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
-import { QrCode, Copy, Check, Loader2, Plus, Trash2 } from "lucide-react";
+import { QrCode, Copy, Check, Loader2, Plus, Trash2, Building2, Clock, Bell, Settings, Save } from "lucide-react";
 import { toast } from "sonner";
 
 const SETTINGS_URL = "/api/admin/gym-settings";
@@ -295,90 +295,85 @@ export default function ConfiguracionClient({ gymId }: { gymId: number }) {
   };
 
   return (
-    <div className="space-y-8 text-gray-100">
-      <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4">
-        <div>
-          <h1
-            className="text-3xl font-bold tracking-tight text-white"
-            style={{ fontFamily: "var(--font-heading)" }}
-          >
-            Configuración
-          </h1>
-          <p className="text-gray-400">
-            Administrá la configuración del sistema y accesos de tu sede
-          </p>
+    <div className="space-y-5 min-w-0">
+      <section className="rounded-2xl border bg-gradient-to-br from-primary/5 via-card to-card p-5 sm:p-6 flex items-center justify-between gap-4">
+        <div className="min-w-0">
+          <p className="text-xs font-semibold uppercase tracking-widest text-primary">Administración · Preferencias</p>
+          <h1 className="mt-2 text-2xl sm:text-3xl font-bold tracking-tight" style={{ fontFamily: "var(--font-heading)" }}>Configuración del gimnasio</h1>
+          <p className="mt-1 text-sm text-muted-foreground">Personalizá tu sede y administrá sus preferencias.</p>
         </div>
-      </div>
+        <Settings className="hidden sm:block size-9 shrink-0 text-primary" aria-hidden="true" />
+      </section>
 
       <Tabs defaultValue="general" className="space-y-6">
-        <TabsList className="bg-[#14171d] border border-gray-800 p-1 rounded-xl !grid !h-auto w-full grid-cols-2 gap-1 sm:grid-cols-4">
-          <TabsTrigger value="general">General</TabsTrigger>
-          <TabsTrigger value="qr">Acceso / QR</TabsTrigger>
-          <TabsTrigger value="horarios">Horarios</TabsTrigger>
-          <TabsTrigger value="notificaciones">Notificaciones</TabsTrigger>
+        <TabsList className="bg-card border p-1.5 rounded-2xl !grid !h-auto w-full grid-cols-2 gap-1.5 sm:grid-cols-4">
+          <TabsTrigger value="general" className="min-w-0 h-11 gap-2 rounded-xl text-xs sm:text-sm data-[state=active]:bg-primary/10 data-[state=active]:text-primary"><Building2 className="size-4 shrink-0" />General</TabsTrigger>
+          <TabsTrigger value="qr" className="min-w-0 h-11 gap-2 rounded-xl text-xs sm:text-sm data-[state=active]:bg-primary/10 data-[state=active]:text-primary"><QrCode className="size-4 shrink-0" />Acceso / QR</TabsTrigger>
+          <TabsTrigger value="horarios" className="min-w-0 h-11 gap-2 rounded-xl text-xs sm:text-sm data-[state=active]:bg-primary/10 data-[state=active]:text-primary"><Clock className="size-4 shrink-0" />Horarios</TabsTrigger>
+          <TabsTrigger value="notificaciones" className="min-w-0 h-11 gap-2 rounded-xl text-xs sm:text-sm data-[state=active]:bg-primary/10 data-[state=active]:text-primary"><Bell className="size-4 shrink-0" />Notificaciones</TabsTrigger>
         </TabsList>
 
         {/* Pestaña: GENERAL */}
         <TabsContent value="general">
-          <Card className="bg-[#14171d] border-gray-800 text-gray-100">
+          <Card className="rounded-2xl bg-card border-border text-foreground shadow-sm">
             <CardHeader>
-              <CardTitle className="text-white">Información del Gimnasio</CardTitle>
-              <CardDescription className="text-gray-400">Datos básicos de tu negocio</CardDescription>
+              <CardTitle className="flex items-center gap-3 text-lg"><span className="rounded-xl bg-primary/10 p-2.5 text-primary"><Building2 className="size-5" /></span>Información del Gimnasio</CardTitle>
+              <CardDescription className="text-muted-foreground">Datos básicos de tu negocio</CardDescription>
             </CardHeader>
             <CardContent>
               <form onSubmit={handleSaveGeneral} className="space-y-4">
-                {generalError && <p role="alert" className="text-sm text-red-400">{generalError}{!generalReady && " Recargá la página para reintentar."}</p>}
-                {!generalReady && !generalError && <p role="status" className="text-sm text-gray-400">Cargando configuración...</p>}
+                {generalError && <p role="alert" className="text-sm text-destructive">{generalError}{!generalReady && " Recargá la página para reintentar."}</p>}
+                {!generalReady && !generalError && <p role="status" className="text-sm text-muted-foreground">Cargando configuración...</p>}
                 <fieldset disabled={!generalReady || loadingGeneral} className="space-y-4">
                 <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
                   <div className="space-y-2">
-                    <Label htmlFor="gymName" className="text-gray-300">Nombre del Gimnasio</Label>
+                    <Label htmlFor="gymName" className="text-foreground">Nombre del Gimnasio</Label>
                     <Input
                       id="gymName" required maxLength={150}
                       value={generalForm.name}
                       onChange={(e) => setGeneralForm({ ...generalForm, name: e.target.value })}
-                      className="bg-[#0d0f12] border-gray-800 text-white"
+                      className="bg-muted/30 border-border text-foreground"
                       placeholder="Ej: Kivra Gym"
                     />
                   </div>
                   <div className="space-y-2">
-                    <Label htmlFor="phone" className="text-gray-300">Teléfono</Label>
+                    <Label htmlFor="phone" className="text-foreground">Teléfono</Label>
                     <Input
                       id="phone" maxLength={50}
                       value={generalForm.phone}
                       onChange={(e) => setGeneralForm({ ...generalForm, phone: e.target.value })}
-                      className="bg-[#0d0f12] border-gray-800 text-white"
+                      className="bg-muted/30 border-border text-foreground"
                       placeholder="Ej: (3492) 12-3456"
                     />
                   </div>
                 </div>
                 <div className="space-y-2">
-                  <Label htmlFor="address" className="text-gray-300">Dirección</Label>
+                  <Label htmlFor="address" className="text-foreground">Dirección</Label>
                   <Input
                     id="address" maxLength={500}
                     value={generalForm.address}
                     onChange={(e) => setGeneralForm({ ...generalForm, address: e.target.value })}
-                    className="bg-[#0d0f12] border-gray-800 text-white"
+                    className="bg-muted/30 border-border text-foreground"
                     placeholder="Ej: Av. Principal 123, Centro"
                   />
                 </div>
                 <div className="space-y-2">
-                  <Label htmlFor="email" className="text-gray-300">Email de Contacto</Label>
+                  <Label htmlFor="email" className="text-foreground">Email de Contacto</Label>
                   <Input
                     id="email" maxLength={255}
                     type="email"
                     value={generalForm.email}
                     onChange={(e) => setGeneralForm({ ...generalForm, email: e.target.value })}
-                    className="bg-[#0d0f12] border-gray-800 text-white"
+                    className="bg-muted/30 border-border text-foreground"
                     placeholder="Ej: info@tugimnasio.com"
                   />
                 </div>
                 <Button
                   type="submit"
                   disabled={!generalReady || loadingGeneral}
-                  className="bg-primary hover:bg-primary/90 text-black font-bold gap-2"
+                  className="w-full sm:w-auto rounded-xl bg-primary hover:bg-primary/90 text-primary-foreground font-semibold gap-2"
                 >
-                  {loadingGeneral && <Loader2 className="w-4 h-4 animate-spin" />}
+                  {loadingGeneral ? <Loader2 className="w-4 h-4 animate-spin" /> : <Save className="w-4 h-4" />}
                   Guardar Cambios
                 </Button>
               </fieldset>
@@ -389,15 +384,15 @@ export default function ConfiguracionClient({ gymId }: { gymId: number }) {
 
         {/* Pestaña: ACCESO / QR */}
         <TabsContent value="qr">
-          <Card className="bg-[#14171d] border-gray-800 text-gray-100 shadow-2xl">
+          <Card className="rounded-2xl bg-card border-border text-foreground shadow-sm">
             <CardHeader>
               <div className="flex items-center gap-3">
                 <div className="w-10 h-10 bg-primary/10 border border-primary/30 rounded-xl flex items-center justify-center text-primary">
                   <QrCode className="w-5 h-5" />
                 </div>
                 <div>
-                  <CardTitle className="text-xl font-bold text-white">Código QR de Auto-Registro</CardTitle>
-                  <CardDescription className="text-gray-400">
+                  <CardTitle className="text-xl font-bold text-foreground">Código QR de Auto-Registro</CardTitle>
+                  <CardDescription className="text-muted-foreground">
                     Código QR único para que los alumnos escaneen en recepción y se registren en tu gimnasio.
                   </CardDescription>
                 </div>
@@ -405,8 +400,8 @@ export default function ConfiguracionClient({ gymId }: { gymId: number }) {
             </CardHeader>
 
             <CardContent className="space-y-6">
-              <div className="flex flex-col md:flex-row items-center gap-4 sm:gap-8 bg-[#0d0f12] p-3 sm:p-6 rounded-2xl border border-gray-800">
-                <div className="bg-white p-4 rounded-2xl shadow-xl flex flex-col items-center justify-center flex-shrink-0" id="qr-printable">
+              <div className="flex flex-col md:flex-row items-center gap-4 sm:gap-8 bg-muted/30 p-3 sm:p-6 rounded-2xl border border-border">
+                <div className="bg-white p-4 rounded-2xl shadow-sm flex flex-col items-center justify-center flex-shrink-0" id="qr-printable">
                   {registerUrl ? (
                     <QRCodeSVG
                       value={registerUrl}
@@ -415,7 +410,7 @@ export default function ConfiguracionClient({ gymId }: { gymId: number }) {
                       includeMargin={true}
                     />
                   ) : (
-                    <div className="w-[200px] h-[200px] flex items-center justify-center text-gray-400 text-xs">
+                    <div className="w-[200px] h-[200px] flex items-center justify-center text-muted-foreground text-xs">
                       Cargando QR...
                     </div>
                   )}
@@ -424,9 +419,9 @@ export default function ConfiguracionClient({ gymId }: { gymId: number }) {
                   </p>
                 </div>
 
-                <div className="space-y-4 w-full">
+                <div className="space-y-4 w-full min-w-0">
                   <div>
-                    <Label className="text-xs font-bold text-gray-400 uppercase tracking-wider block mb-2">
+                    <Label className="text-xs font-bold text-muted-foreground uppercase tracking-wider block mb-2">
                       Enlace directo de alta de la sede
                     </Label>
                     <div className="flex items-center gap-2">
@@ -434,22 +429,23 @@ export default function ConfiguracionClient({ gymId }: { gymId: number }) {
                         type="text"
                         readOnly
                         value={registerUrl}
-                        className="bg-[#14171d] border-gray-800 text-gray-300 font-mono text-sm"
+                        className="min-w-0 bg-card border-border text-foreground font-mono text-sm"
                       />
                       <Button
                         variant="outline"
                         onClick={handleCopy}
-                        className="border-gray-800 hover:bg-gray-800 text-gray-200"
+                        aria-label="Copiar enlace de registro" disabled={!registerUrl}
+                        className="border-border hover:bg-muted text-foreground"
                       >
                         {copied ? <Check className="w-4 h-4 text-green-400" /> : <Copy className="w-4 h-4" />}
                       </Button>
                     </div>
                   </div>
 
-                  {copyError && <p role="alert" className="text-sm text-red-400">{copyError}</p>}
+                  {copyError && <p role="alert" className="text-sm text-destructive">{copyError}</p>}
                   <div className="flex flex-wrap gap-3 pt-2">
                     <GymQrPrint gymName={savedGymName} registerUrl={generalReady ? registerUrl : ""} />
-                    {!generalReady && <p className="text-sm text-gray-400">Cargá la información general para imprimir el cartel.</p>}
+                    {!generalReady && <p className="text-sm text-muted-foreground">Cargá la información general para imprimir el cartel.</p>}
                   </div>
                 </div>
               </div>
@@ -459,45 +455,45 @@ export default function ConfiguracionClient({ gymId }: { gymId: number }) {
 
         {/* Pestaña: HORARIOS */}
         <TabsContent value="horarios">
-          <Card className="bg-[#14171d] border-gray-800 text-gray-100">
+          <Card className="rounded-2xl bg-card border-border text-foreground shadow-sm">
             <CardHeader>
-              <CardTitle className="text-white">Horarios de Operación y Feriados</CardTitle>
-              <CardDescription className="text-gray-400">
+              <CardTitle className="flex items-center gap-3 text-lg"><span className="rounded-xl bg-primary/10 p-2.5 text-primary"><Clock className="size-5" /></span>Horarios de Operación y Feriados</CardTitle>
+              <CardDescription className="text-muted-foreground">
                 Configurá los horarios de apertura y los cierres especiales que podrán consultar los socios.
               </CardDescription>
             </CardHeader>
             <CardContent className="space-y-8">
               <form onSubmit={handleSaveHorarios} className="space-y-6">
-                {horariosError && <p role="alert" className="text-sm text-red-400">{horariosError}{!horariosReady && " Recargá la página para reintentar."}</p>}
-                {!horariosReady && !horariosError && <p role="status" className="text-sm text-gray-400">Cargando configuración...</p>}
+                {horariosError && <p role="alert" className="text-sm text-destructive">{horariosError}{!horariosReady && " Recargá la página para reintentar."}</p>}
+                {!horariosReady && !horariosError && <p role="status" className="text-sm text-muted-foreground">Cargando configuración...</p>}
                 <fieldset disabled={!horariosReady || loadingHorarios} className="space-y-6">
                 <div className="space-y-4">
-                  <h3 className="text-sm font-semibold text-gray-400 uppercase tracking-wider">Horarios Semanales</h3>
+                  <h3 className="text-sm font-semibold text-muted-foreground uppercase tracking-wider">Horarios Semanales</h3>
 
                   {DAY_GROUPS.map(({ key, label }) => {
                     const day = horariosForm[key];
                     return (
-                      <div key={key} className="space-y-3 bg-[#0d0f12] p-4 rounded-xl border border-gray-800">
+                      <div key={key} className="space-y-3 bg-muted/30 p-4 rounded-xl border border-border">
                         <div className="flex flex-wrap items-center justify-between gap-3">
-                          <Label className="text-gray-200 font-medium">{label}</Label>
+                          <Label className="text-foreground font-medium">{label}</Label>
                           <div className="flex items-center gap-2">
                             <Switch aria-label={`Cerrar ${label}`} checked={day.isClosed} onCheckedChange={checked => updateDay(key, d => ({ isClosed: checked, ranges: !checked && !d.ranges.length ? [newRange()] : d.ranges }))} />
-                            <span className="text-xs text-gray-400">{day.isClosed ? "Cerrado" : "Abierto"}</span>
+                            <span className="text-xs text-muted-foreground">{day.isClosed ? "Cerrado" : "Abierto"}</span>
                           </div>
                         </div>
-                        {day.isClosed ? <p className="text-sm text-gray-500">El gimnasio permanece cerrado.</p> : <>
+                        {day.isClosed ? <p className="text-sm text-muted-foreground">El gimnasio permanece cerrado.</p> : <>
                           {day.ranges.map((range, index) => (
                             <div key={range.id} className="grid grid-cols-[minmax(0,1fr)_minmax(0,1fr)_auto] gap-2 items-end">
                               {([ ["openTime", "Apertura"], ["closeTime", "Cierre"] ] as const).map(([field, title]) => (
                                 <div key={field} className="min-w-0 space-y-1">
-                                  <Label htmlFor={`${range.id}-${field}`} className="text-xs text-gray-400">{title}</Label>
-                                  <Input id={`${range.id}-${field}`} type="time" required value={range[field]} className="min-w-0 bg-[#14171d] border-gray-800 text-white" onChange={e => { const value = e.target.value; updateDay(key, d => ({ ...d, ranges: d.ranges.map(r => r.id === range.id ? { ...r, [field]: value } : r) })); }} />
+                                  <Label htmlFor={`${range.id}-${field}`} className="text-xs text-muted-foreground">{title}</Label>
+                                  <Input id={`${range.id}-${field}`} type="time" required value={range[field]} className="min-w-0 bg-card border-border text-foreground" onChange={e => { const value = e.target.value; updateDay(key, d => ({ ...d, ranges: d.ranges.map(r => r.id === range.id ? { ...r, [field]: value } : r) })); }} />
                                 </div>
                               ))}
-                              <Button type="button" variant="ghost" disabled={day.ranges.length <= 1} aria-label={`Eliminar rango ${index + 1} de ${label}`} onClick={() => updateDay(key, d => ({ ...d, ranges: d.ranges.filter(r => r.id !== range.id) }))} className="text-red-400 hover:bg-red-500/10"><Trash2 className="w-4 h-4" /></Button>
+                              <Button type="button" variant="ghost" disabled={day.ranges.length <= 1} aria-label={`Eliminar rango ${index + 1} de ${label}`} onClick={() => updateDay(key, d => ({ ...d, ranges: d.ranges.filter(r => r.id !== range.id) }))} className="text-destructive hover:bg-red-500/10"><Trash2 className="w-4 h-4" /></Button>
                             </div>
                           ))}
-                          <Button type="button" variant="outline" disabled={day.ranges.length >= 10} onClick={() => updateDay(key, d => ({ ...d, ranges: [...d.ranges, newRange()] }))} className="border-gray-800 text-primary gap-2"><Plus className="w-4 h-4" /> Agregar rango horario</Button>
+                          <Button type="button" variant="outline" disabled={day.ranges.length >= 10} onClick={() => updateDay(key, d => ({ ...d, ranges: [...d.ranges, newRange()] }))} className="border-border text-primary gap-2"><Plus className="w-4 h-4" /> Agregar rango horario</Button>
                         </>}
                       </div>
                     );
@@ -505,35 +501,35 @@ export default function ConfiguracionClient({ gymId }: { gymId: number }) {
                 </div>
 
                 {/* Cierres Especiales / Feriados */}
-                <div className="space-y-4 pt-4 border-t border-gray-800">
-                  <div className="flex flex-wrap items-center justify-between gap-2">
+                <div className="space-y-4 pt-4 border-t border-border">
+                  <div className="flex items-center justify-between gap-3 rounded-xl border bg-muted/20 p-3 sm:p-4">
                     <div>
-                      <h3 className="text-sm font-semibold text-gray-400 uppercase tracking-wider">Feriados y Cierres Especiales</h3>
-                      <p className="text-xs text-gray-500">Los alumnos podrán consultar estas fechas en Horarios.</p>
+                      <h3 className="text-sm font-semibold text-muted-foreground uppercase tracking-wider">Feriados y Cierres Especiales</h3>
+                      <p className="text-xs text-muted-foreground">Los alumnos podrán consultar estas fechas en Horarios.</p>
                     </div>
                     <Button
                       type="button"
                       variant="outline"
                       onClick={handleAddFeriado}
-                      className="border-gray-800 hover:bg-gray-800 text-gray-300 text-xs gap-1"
+                      className="border-border hover:bg-muted text-foreground text-xs gap-1"
                     >
                       <Plus className="w-3.5 h-3.5" /> Agregar Fecha
                     </Button>
                   </div>
 
                   {feriados.length === 0 ? (
-                    <p className="text-xs text-gray-500 italic bg-[#0d0f12] p-4 rounded-xl border border-gray-800 text-center">
+                    <p className="text-xs text-muted-foreground italic bg-muted/30 p-4 rounded-xl border border-border text-center">
                       No hay feriados ni cierres programados.
                     </p>
                   ) : (
                     <div className="space-y-2">
                       {feriados.map((f) => (
-                        <div key={f.id} className="flex flex-wrap items-center gap-3 bg-[#0d0f12] p-3 rounded-xl border border-gray-800">
+                        <div key={f.id} className="grid grid-cols-[minmax(0,1fr)_auto] sm:grid-cols-[160px_minmax(0,1fr)_auto] items-center gap-3 bg-muted/30 p-3 rounded-xl border border-border">
                           <Input
                             type="date" required
                             value={f.fecha}
                             onChange={(e) => handleUpdateFeriado(f.id, "fecha", e.target.value)}
-                            className="bg-[#14171d] border-gray-800 text-white w-auto"
+                            aria-label="Fecha del cierre" className="col-span-2 sm:col-span-1 min-w-0 w-full bg-card border-border text-foreground"
                           />
                           <Input
                             type="text"
@@ -541,13 +537,13 @@ export default function ConfiguracionClient({ gymId }: { gymId: number }) {
                             placeholder="Ej: Año Nuevo / Mantenimiento"
                             value={f.motivo}
                             onChange={(e) => handleUpdateFeriado(f.id, "motivo", e.target.value)}
-                            className="bg-[#14171d] border-gray-800 text-white flex-1"
+                            aria-label="Motivo del cierre" className="min-w-0 bg-card border-border text-foreground"
                           />
                           <Button
                             type="button"
                             variant="ghost"
-                            onClick={() => handleRemoveFeriado(f.id)}
-                            className="text-red-400 hover:text-red-300 hover:bg-red-500/10 p-2 h-auto"
+                            aria-label="Eliminar cierre especial" onClick={() => handleRemoveFeriado(f.id)}
+                            className="text-destructive hover:text-destructive hover:bg-red-500/10 p-2 h-auto"
                           >
                             <Trash2 className="w-4 h-4" />
                           </Button>
@@ -560,9 +556,9 @@ export default function ConfiguracionClient({ gymId }: { gymId: number }) {
                 <Button
                   type="submit"
                   disabled={!horariosReady || loadingHorarios}
-                  className="bg-primary hover:bg-primary/90 text-black font-bold gap-2"
+                  className="w-full sm:w-auto rounded-xl bg-primary hover:bg-primary/90 text-primary-foreground font-semibold gap-2"
                 >
-                  {loadingHorarios && <Loader2 className="w-4 h-4 animate-spin" />}
+                  {loadingHorarios ? <Loader2 className="w-4 h-4 animate-spin" /> : <Save className="w-4 h-4" />}
                   Guardar Horarios y Feriados
                 </Button>
               </fieldset>
@@ -573,64 +569,65 @@ export default function ConfiguracionClient({ gymId }: { gymId: number }) {
 
         {/* Pestaña: NOTIFICACIONES */}
         <TabsContent value="notificaciones">
-          <Card className="bg-[#14171d] border-gray-800 text-gray-100">
+          <Card className="rounded-2xl bg-card border-border text-foreground shadow-sm">
             <CardHeader>
-              <CardTitle className="text-white">Preferencias de Notificaciones</CardTitle>
-              <CardDescription className="text-gray-400">Configurá las alertas del sistema</CardDescription>
+              <CardTitle className="flex items-center gap-3 text-lg"><span className="rounded-xl bg-primary/10 p-2.5 text-primary"><Bell className="size-5" /></span>Preferencias de Notificaciones</CardTitle>
+              <CardDescription className="text-muted-foreground">Configurá las alertas del sistema</CardDescription>
             </CardHeader>
             <CardContent>
               <form onSubmit={handleSaveNotificaciones} className="space-y-6">
-{notifError && <p role="alert" className="text-red-400">{notifError}</p>}
+{!notifReady && !notifError && <p role="status" className="text-sm text-muted-foreground">Cargando preferencias...</p>}
+{notifError && <p role="alert" className="text-destructive">{notifError}</p>}
 <fieldset disabled={!notifReady || loadingNotif} className="space-y-6">
-                <div className="flex flex-wrap items-center justify-between gap-2">
+                <div className="flex items-center justify-between gap-3 rounded-xl border bg-muted/20 p-3 sm:p-4">
                   <div>
-                    <Label className="text-white">Nuevos registros</Label>
-                    <p className="text-sm text-gray-400">Recibir notificación cuando se registre un nuevo miembro</p>
+                    <Label className="text-foreground">Nuevos registros</Label>
+                    <p className="text-sm text-muted-foreground">Recibir notificación cuando se registre un nuevo miembro</p>
                   </div>
                   <Switch
-                    checked={notifForm.nuevosRegistros}
+                    aria-label="Nuevos registros" className="shrink-0" checked={notifForm.nuevosRegistros}
                     onCheckedChange={(checked) => setNotifForm({ ...notifForm, nuevosRegistros: checked })}
                   />
                 </div>
-                <div className="flex flex-wrap items-center justify-between gap-2">
+                <div className="flex items-center justify-between gap-3 rounded-xl border bg-muted/20 p-3 sm:p-4">
                   <div>
-                    <Label className="text-white">Membresías por vencer</Label>
-                    <p className="text-sm text-gray-400">Alertas de membresías próximas a expirar</p>
+                    <Label className="text-foreground">Membresías por vencer</Label>
+                    <p className="text-sm text-muted-foreground">Alertas de membresías próximas a expirar</p>
                   </div>
                   <Switch
-                    checked={notifForm.membresiasVencer}
+                    aria-label="Membresías por vencer" className="shrink-0" checked={notifForm.membresiasVencer}
                     onCheckedChange={(checked) => setNotifForm({ ...notifForm, membresiasVencer: checked })}
                   />
                 </div>
-                <div className="flex flex-wrap items-center justify-between gap-2">
+                <div className="flex items-center justify-between gap-3 rounded-xl border bg-muted/20 p-3 sm:p-4">
                   <div>
-                    <Label className="text-white">Pagos recibidos</Label>
-                    <p className="text-sm text-gray-400">Notificación de cada pago procesado</p>
+                    <Label className="text-foreground">Pagos recibidos</Label>
+                    <p className="text-sm text-muted-foreground">Notificación de cada pago procesado</p>
                   </div>
                   <Switch
-                    checked={notifForm.pagosRecibidos}
+                    aria-label="Pagos recibidos" className="shrink-0" checked={notifForm.pagosRecibidos}
                     onCheckedChange={(checked) => setNotifForm({ ...notifForm, pagosRecibidos: checked })}
                   />
                 </div>
-                <div className="flex flex-wrap items-center justify-between gap-2">
+                <div className="flex items-center justify-between gap-3 rounded-xl border bg-muted/20 p-3 sm:p-4">
                   <div>
-                    <Label className="text-white">Reservas de clases</Label>
-                    <p className="text-sm text-gray-400">Alertas cuando se llene una clase</p>
+                    <Label className="text-foreground">Reservas de clases</Label>
+                    <p className="text-sm text-muted-foreground">Alertas cuando se llene una clase</p>
                   </div>
                   <Switch
-                    checked={notifForm.reservasClases}
+                    aria-label="Reservas de clases" className="shrink-0" checked={notifForm.reservasClases}
                     onCheckedChange={(checked) => setNotifForm({ ...notifForm, reservasClases: checked })}
                   />
                 </div>
-                <div className="flex items-center justify-between gap-3"><Label htmlFor="expired-alert">Membresías vencidas</Label><Switch id="expired-alert" checked={notifForm.vencidas} onCheckedChange={v => setNotifForm(p => ({...p,vencidas:v}))}/></div>
+                <div className="flex items-center justify-between gap-3 rounded-xl border bg-muted/20 p-3 sm:p-4"><Label htmlFor="expired-alert">Membresías vencidas</Label><Switch id="expired-alert" checked={notifForm.vencidas} onCheckedChange={v => setNotifForm(p => ({...p,vencidas:v}))}/></div>
                 <div className="space-y-2"><Label htmlFor="expiration-days">Días de anticipación</Label><Input id="expiration-days" type="number" min={1} max={30} required value={notifForm.dias} onChange={e => setNotifForm(p => ({...p,dias:Number(e.target.value)}))}/></div>
                 </fieldset>
                 <Button
                   type="submit"
                   disabled={loadingNotif || !notifReady}
-                  className="bg-primary hover:bg-primary/90 text-black font-bold gap-2"
+                  className="w-full sm:w-auto rounded-xl bg-primary hover:bg-primary/90 text-primary-foreground font-semibold gap-2"
                 >
-                  {loadingNotif && <Loader2 className="w-4 h-4 animate-spin" />}
+                  {loadingNotif ? <Loader2 className="w-4 h-4 animate-spin" /> : <Save className="w-4 h-4" />}
                   Guardar Preferencias
                 </Button>
               </form>

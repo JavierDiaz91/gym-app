@@ -1,3 +1,4 @@
+import { Wallet, ScanLine, UserPlus, CreditCard, CalendarDays, ChartNoAxesCombined } from "lucide-react";
 import { Card, CardContent } from "@/components/ui/card";
 import { getSession } from "@/app/actions";
 import { sql } from "@/lib/db";
@@ -24,12 +25,12 @@ export default async function ReportesPage({searchParams}: {searchParams: Promis
   const invalid = from > to || to > today || (Date.parse(to)-Date.parse(from))/86400000 > 366;
   const monthly = (Date.parse(to)-Date.parse(from))/86400000 > 62;
   const unit = monthly ? "month" : "day";
-  const filter = <form method="get" className="flex flex-wrap items-end gap-3 rounded-xl border bg-card p-4">
-    <div className="flex flex-wrap gap-2 w-full">{Object.entries({today:"Hoy",yesterday:"Ayer",week:"Esta semana",month:"Este mes",year:"Este año"}).map(([key,label])=><a key={key} href={"?period="+key} className={"rounded-lg border px-3 py-2 text-sm "+(period===key?"bg-primary text-primary-foreground":"hover:bg-muted")}>{label}</a>)}</div>
+  const filter = <form method="get" className="flex flex-wrap items-end gap-3 rounded-2xl border bg-card p-4 sm:p-6">
+    <div className="flex flex-wrap gap-2 w-full">{Object.entries({today:"Hoy",yesterday:"Ayer",week:"Esta semana",month:"Este mes",year:"Este año"}).map(([key,label])=><a key={key} href={"?period="+key} className={"rounded-lg border px-3 py-2 text-sm font-medium "+(period===key?"bg-primary text-primary-foreground":"hover:bg-muted")}>{label}</a>)}</div>
     <input type="hidden" name="period" value="custom"/>
     <label className="text-sm flex flex-col gap-1">Desde<input required type="date" name="from" defaultValue={from} max={today} className="rounded-lg border bg-background p-2"/></label>
     <label className="text-sm flex flex-col gap-1">Hasta<input required type="date" name="to" defaultValue={to} max={today} className="rounded-lg border bg-background p-2"/></label>
-    <button className="rounded-lg bg-primary text-primary-foreground px-4 py-2">Aplicar filtro</button>
+    <button className="rounded-lg bg-primary text-primary-foreground px-4 py-2 font-medium">Aplicar filtro</button>
   </form>;
   if(invalid) return <div className="space-y-4">{filter}<p className="text-destructive">Seleccioná un período válido de hasta 367 días, sin fechas futuras.</p></div>;
   const [rows,visits,revenue,plans,methods,peak] = await Promise.all([
@@ -52,12 +53,18 @@ export default async function ReportesPage({searchParams}: {searchParams: Promis
   const totals:Record<string,number>={"Efectivo":0,"Transferencia":0,"Tarjeta presencial":0,"Mercado Pago":0};
   for(const m of methods){const key=methodNames[String(m.method)]||"Otros";totals[key]=(totals[key]||0)+Number(m.total);}
   return <div className="min-w-0 space-y-6">
-    <div><h1 className="text-3xl font-bold">Reportes</h1><p className="text-muted-foreground">Análisis y estadísticas del gimnasio</p></div>
+    <section className="flex items-center justify-between gap-4 rounded-2xl border bg-gradient-to-br from-primary/10 via-card to-card p-5 sm:p-6"><div className="min-w-0"><p className="text-xs font-semibold uppercase tracking-widest text-primary">Administración · Inteligencia de negocio</p><h1 className="mt-2 text-2xl font-bold tracking-tight sm:text-3xl" style={{fontFamily:"var(--font-heading)"}}>Reportes y estadísticas</h1><p className="mt-1 text-sm text-muted-foreground">Conocé el rendimiento de tu gimnasio.</p></div><ChartNoAxesCombined className="hidden size-10 shrink-0 text-primary sm:block" aria-hidden="true"/></section>
     {filter}
     <ReportExport from={from} to={to} rows={[["Reporte Kivra",from,to],["Ingresos cobrados",Number(stats.revenue)],["Asistencias",Number(stats.visits)],["Nuevos miembros",Number(stats.new_members)],["Membresías y pases vendidos",Number(stats.sales)],["Método","Importe ARS"],...Object.entries(totals),["Fecha","Asistencias","Ingresos ARS"],...buckets.map(b=>[b,Number(visits.find(v=>v.bucket===b)?.total||0),Number(revenue.find(v=>v.bucket===b)?.total||0)]),["Plan","Cantidad"],...plans.map(p=>[String(p.name),Number(p.count)])]}/>
-    <p className="text-sm text-muted-foreground">Período: {from.split("-").reverse().join("/")} al {to.split("-").reverse().join("/")} · Hora argentina</p>
-    <div className="grid grid-cols-1 gap-4 sm:grid-cols-2 xl:grid-cols-4">{[["Ingresos cobrados",money(Number(stats.revenue))],["Asistencias",stats.visits],["Nuevos miembros",stats.new_members],["Membresías y pases vendidos",stats.sales]].map(([name,value])=><Card key={String(name)} className="min-w-0"><CardContent className="p-5"><p className="text-sm text-muted-foreground">{name}</p><p className="text-2xl font-bold break-words">{String(value)}</p></CardContent></Card>)}</div>
-    <Card><CardContent className="p-5 space-y-3"><h2 className="font-semibold">Ingresos por método de pago</h2>{Object.entries(totals).map(([name,total])=><div key={name} className="flex justify-between gap-3 border-b pb-2 text-sm"><span>{name}</span><strong>{money(total)}</strong></div>)}</CardContent></Card>
-    <ReportesCharts attendanceData={buckets.map(b=>({date:label(b),visitas:Number(visits.find(v=>v.bucket===b)?.total||0)}))} revenueData={buckets.map(b=>({month:label(b),ingresos:Number(revenue.find(v=>v.bucket===b)?.total||0)}))} membershipDist={plans.map(p=>({name:String(p.name),count:Number(p.count)}))} metrics={{avgVisitsPerMember:Number(stats.visitors)?(Number(stats.visits)/Number(stats.visitors)).toFixed(1)+" visitas":"0 visitas",peakHour:peak.length?String(peak[0].hour)+":00 hs":"Sin datos",avgRevenuePerMember:Number(stats.sales)?money(Number(stats.revenue)/Number(stats.sales)):"—"}}/>
+    <p className="flex flex-wrap items-center gap-2 text-sm text-muted-foreground"><CalendarDays className="size-4 text-primary"/> Período: {from.split("-").reverse().join("/")} al {to.split("-").reverse().join("/")} · Hora argentina</p>
+    <div className="grid grid-cols-2 gap-3 xl:grid-cols-4">
+      {[
+        {name:"Ingresos cobrados",value:money(Number(stats.revenue)),icon:Wallet,detail:"Cobros completados"},
+        {name:"Asistencias",value:stats.visits,icon:ScanLine,detail:"Visitas registradas"},
+        {name:"Nuevos miembros",value:stats.new_members,icon:UserPlus,detail:"Altas del período"},
+        {name:"Membresías y pases",value:stats.sales,icon:CreditCard,detail:"Ventas del período"},
+      ].map(({name,value,icon:Icon,detail})=><Card key={name} className="min-w-0 rounded-2xl"><CardContent className="space-y-2 p-3 sm:p-5"><div className="inline-flex rounded-xl bg-primary/10 p-2 text-primary"><Icon className="size-5"/></div><p className="text-xs text-muted-foreground sm:text-sm">{name}</p><p className="break-words text-xl font-bold tabular-nums sm:text-2xl">{String(value)}</p><p className="text-xs text-muted-foreground">{detail}</p></CardContent></Card>)}
+    </div>
+    <ReportesCharts monthly={monthly} paymentMethods={Object.entries(totals).map(([name,total])=>({name,total}))} attendanceData={buckets.map(b=>({date:label(b),visitas:Number(visits.find(v=>v.bucket===b)?.total||0)}))} revenueData={buckets.map(b=>({month:label(b),ingresos:Number(revenue.find(v=>v.bucket===b)?.total||0)}))} membershipDist={plans.map(p=>({name:String(p.name),count:Number(p.count)}))} metrics={{avgVisitsPerMember:Number(stats.visitors)?(Number(stats.visits)/Number(stats.visitors)).toFixed(1)+" visitas":"0 visitas",peakHour:peak.length?String(peak[0].hour)+":00 hs":"Sin datos",avgRevenuePerMember:Number(stats.sales)?money(Number(stats.revenue)/Number(stats.sales)):"—"}}/>
   </div>;
 }

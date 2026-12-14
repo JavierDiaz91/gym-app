@@ -1,140 +1,46 @@
-import { getSession, updateProfile } from "@/app/actions";
+import { getSession } from "@/app/actions";
 import { redirect } from "next/navigation";
 import { sql } from "@/lib/db";
-import { User, Lock, Save } from "lucide-react";
+import { Lock } from "lucide-react";
 import { AvatarUpload } from "@/components/member/avatar-upload";
 import { ChangePasswordForm } from "@/components/member/change-password-form";
+import { ProfileForm, type ProfileData } from "./profile-form";
 
 export default async function ProfilePage() {
   const session = await getSession();
   if (!session || session.role !== "member" || session.gymId == null) redirect("/login");
 
-  const userId = session.id;
-
-  // Traer los datos reales del alumno
-  let member: any = null;
+  let member: (ProfileData & { avatar_url: string | null }) | undefined;
   try {
     const result = await sql`
-      SELECT 
-        m.first_name, 
-        m.last_name, 
-        m.phone, 
-        m.emergency_contact,
-        m.avatar_url,
-        u.email
-      FROM members m
-      JOIN users u ON u.id = m.user_id
-      WHERE m.user_id = ${userId}
-        AND m.gym_id = ${session.gymId}
+      SELECT m.first_name, m.last_name, m.phone, m.dni,
+        m.date_of_birth::text AS date_of_birth, m.gender, m.address,
+        m.emergency_contact, m.emergency_phone, m.avatar_url, u.email
+      FROM public.members m
+      JOIN public.users u ON u.id = m.user_id AND u.gym_id = m.gym_id
+      WHERE m.user_id = ${session.id} AND m.gym_id = ${session.gymId}
       LIMIT 1
     `;
     const rows = Array.isArray(result) ? result : (result as any).rows || [];
-    member = rows[0] || {};
-  } catch (error) {
-    console.error("Error al obtener datos del perfil:", error);
+    member = rows[0];
+  } catch {
+    console.error("No se pudo obtener el perfil del alumno");
   }
-
+  if (!member) return <div role="alert" className="rounded-2xl border bg-card p-6 text-sm">No pudimos cargar tu perfil. Volvé a intentar recargando la página.</div>;
+  const initials = `${member.first_name?.[0] || ""}${member.last_name?.[0] || ""}`.toUpperCase() || "A";
+  const { avatar_url, ...profile } = member;
   return (
-    <div className="max-w-3xl mx-auto space-y-8">
-      {/* Sección Información Personal */}
-      <div className="bg-card text-card-foreground border rounded-xl p-6 shadow-sm space-y-6">
-        <div>
-          <h2 className="text-xl font-bold flex items-center gap-2">
-            <User className="w-5 h-5 text-primary" />
-            Información Personal
-          </h2>
-          <p className="text-sm text-muted-foreground">
-            Actualizá tus datos de contacto
-          </p>
-        </div>
-
-        {/* Carga e interacción del Avatar */}
-        <AvatarUpload
-          initialImage={member.avatar_url}
-          initials={member.first_name?.[0]?.toUpperCase() || "A"}
-        />
-
-        <form
-          action={async (formData: FormData) => {
-            "use server";
-            await updateProfile(formData);
-          }}
-          className="space-y-4"
-        >
-          <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
-            <div>
-              <label className="text-sm font-medium block mb-1">Nombre</label>
-              <input
-                name="firstName"
-                defaultValue={member.first_name || ""}
-                className="w-full border rounded-lg px-3 py-2 text-sm bg-background"
-                required
-              />
-            </div>
-            <div>
-              <label className="text-sm font-medium block mb-1">Apellido</label>
-              <input
-                name="lastName"
-                defaultValue={member.last_name || ""}
-                className="w-full border rounded-lg px-3 py-2 text-sm bg-background"
-                required
-              />
-            </div>
-          </div>
-
-          <div>
-            <label className="text-sm font-medium block mb-1">Email</label>
-            <input
-              value={member.email || session.email || ""}
-              disabled
-              className="w-full border rounded-lg px-3 py-2 text-sm bg-muted text-muted-foreground cursor-not-allowed"
-            />
-          </div>
-
-          <div>
-            <label className="text-sm font-medium block mb-1">Teléfono</label>
-            <input
-              name="phone"
-              defaultValue={member.phone || ""}
-              className="w-full border rounded-lg px-3 py-2 text-sm bg-background"
-            />
-          </div>
-
-          <div>
-            <label className="text-sm font-medium block mb-1">
-              Contacto de Emergencia
-            </label>
-            <input
-              name="emergencyContact"
-              defaultValue={member.emergency_contact || ""}
-              className="w-full border rounded-lg px-3 py-2 text-sm bg-background"
-            />
-          </div>
-
-          <button
-            type="submit"
-            className="bg-emerald-600 hover:bg-emerald-700 text-white font-medium px-4 py-2 rounded-lg text-sm flex items-center gap-2 transition-colors"
-          >
-            <Save className="w-4 h-4" /> Guardar Cambios
-          </button>
-        </form>
-      </div>
-
-      {/* Sección Cambiar Contraseña */}
-      <div className="bg-card text-card-foreground border rounded-xl p-6 shadow-sm space-y-6">
-        <div>
-          <h2 className="text-xl font-bold flex items-center gap-2">
-            <Lock className="w-5 h-5 text-primary" />
-            Cambiar Contraseña
-          </h2>
-          <p className="text-sm text-muted-foreground">
-            Actualizá tu contraseña de acceso
-          </p>
-        </div>
-
-        {/* Componente Client Form con estados y feedback de error/éxito */}
+    <main className="mx-auto w-full max-w-4xl space-y-5 pb-6">
+      <header><p className="text-xs font-semibold uppercase tracking-widest text-primary">Mi cuenta Kivra</p><h1 className="mt-1 text-2xl font-bold tracking-tight sm:text-3xl">Mi perfil</h1><p className="mt-1 text-sm text-muted-foreground">Administrá tus datos personales y tu cuenta.</p></header>
+      <section className="flex flex-col items-center gap-4 rounded-2xl border bg-gradient-to-br from-card to-primary/5 p-5 text-center sm:p-8">
+        <AvatarUpload initialImage={avatar_url ?? ""} initials={initials} />
+        <div className="min-w-0"><h2 className="break-words text-xl font-bold">{member.first_name} {member.last_name}</h2><p className="break-all text-sm text-muted-foreground">{member.email || session.email || ""}</p></div>
+      </section>
+      <ProfileForm profile={profile} />
+      <section className="space-y-5 rounded-2xl border bg-card p-4 sm:p-6">
+        <div className="flex items-center gap-3"><span className="rounded-xl bg-primary/10 p-3 text-primary"><Lock className="size-5" /></span><div><h2 className="font-semibold">Seguridad de la cuenta</h2><p className="text-sm text-muted-foreground">Actualizá tu contraseña de acceso.</p></div></div>
         <ChangePasswordForm />
-      </div>
-    </div>
+      </section>
+    </main>
   );
 }

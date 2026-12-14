@@ -1,162 +1,55 @@
 import Link from "next/link";
 import { notFound } from "next/navigation";
-import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
-import { Button } from "@/components/ui/button";
-import { Badge } from "@/components/ui/badge";
-import { ArrowLeft, Mail, CreditCard, Dumbbell } from "lucide-react";
+import { ArrowLeft, CalendarDays, CreditCard, Dumbbell, User, Phone, HeartPulse, Shield } from "lucide-react";
+import type { ReactNode } from "react";
 import { getMemberById, getMemberAssignedTrainer } from "@/app/actions";
 import { MemberActions } from "./member-actions";
 
-interface PageProps {
-  params: Promise<{ id: string }>;
+function dateLabel(value?: string | null) {
+  if (!value) return "Sin completar";
+  const date = new Date(value);
+  return Number.isNaN(date.getTime()) ? "Sin completar" : date.toLocaleDateString("es-AR", { timeZone: "UTC" });
 }
-
-export default async function DetalleMiembroPage({ params }: PageProps) {
+function Field({ label, value }: { label: string; value?: string | null }) {
+  return <div className="min-w-0 border-b border-border/60 pb-3 last:border-0 last:pb-0"><dt className="text-xs text-muted-foreground">{label}</dt><dd className="mt-1 break-words text-sm font-medium">{value || <span className="font-normal text-muted-foreground">Sin completar</span>}</dd></div>;
+}
+function Panel({ title, icon, children }: { title: string; icon: ReactNode; children: ReactNode }) {
+  return <section className="min-w-0 rounded-2xl border bg-card p-5 shadow-sm"><h2 className="mb-5 flex items-center gap-2 text-base font-semibold"><span className="rounded-lg bg-primary/10 p-2 text-primary">{icon}</span>{title}</h2>{children}</section>;
+}
+export default async function DetalleMiembroPage({ params }: { params: Promise<{ id: string }> }) {
   const { id } = await params;
   const memberId = Number(id);
-
-  if (isNaN(memberId)) {
-    notFound();
-  }
-
+  if (!Number.isSafeInteger(memberId) || memberId <= 0) notFound();
   const member = await getMemberById(memberId);
-
-  if (!member) {
-    notFound();
-  }
-
-  const assignedTrainer = await getMemberAssignedTrainer(memberId);
-
-  return (
-    <div className="space-y-6 max-w-4xl mx-auto">
-      {/* Volver */}
-      <Button variant="ghost" size="sm" asChild className="gap-2">
-        <Link href="/admin/miembros">
-          <ArrowLeft className="w-4 h-4" /> Volver a Lista de Miembros
-        </Link>
-      </Button>
-
-      {/* Cabecera del Socio */}
-      <div className="flex flex-col sm:flex-row justify-between items-start sm:items-center gap-4 bg-card p-6 rounded-xl border shadow-sm">
-        <div className="flex items-center gap-4">
-          <div className="w-14 h-14 rounded-full bg-primary/10 text-primary flex items-center justify-center font-bold text-xl">
-            {member.first_name?.[0]}
-            {member.last_name?.[0] ?? ""}
-          </div>
-          <div>
-            <div className="flex items-center gap-3">
-              <h1 className="text-2xl font-bold">
-                {member.first_name} {member.last_name}
-              </h1>
-              <Badge
-                title="Estado administrativo del miembro; independiente del pago de su membresía."
-                variant={
-                  member.status === "active"
-                    ? "default"
-                    : member.status === "suspended"
-                    ? "secondary"
-                    : "destructive"
-                }
-              >
-                {member.status === "active"
-                  ? "Activo"
-                  : member.status === "suspended"
-                  ? "Suspendido"
-                  : "Inactivo"}
-              </Badge>
-            </div>
-            <p className="text-sm text-muted-foreground">
-              ID de Miembro: #{member.id} · Estado administrativo
-            </p>
-          </div>
-        </div>
-
-        {/* Componente aislado para acciones rápidas */}
-        <MemberActions member={member} />
+  if (!member) notFound();
+  const trainer = await getMemberAssignedTrainer(memberId);
+  const trainerName = trainer ? `${trainer.first_name} ${trainer.last_name}` : "Sin asignar";
+  const status = member.status === "active" ? "Activo" : member.status === "suspended" ? "Suspendido" : "Inactivo";
+  const payment = !member.plan_name ? "Sin membresía" : member.subscription_payment_status === "paid" ? "Al día" : member.subscription_payment_status === "pending" ? "Pendiente de pago" : "Sin confirmar";
+  const paymentColor = member.plan_name && member.subscription_payment_status === "paid" ? "text-emerald-700 dark:text-emerald-400" : member.plan_name && member.subscription_payment_status === "pending" ? "text-amber-700 dark:text-amber-400" : "text-foreground";
+  return <div className="mx-auto w-full max-w-6xl space-y-5">
+    <Link href="/admin/miembros" className="inline-flex items-center gap-2 text-sm text-muted-foreground hover:text-foreground"><ArrowLeft className="size-4"/> Volver a miembros</Link>
+    <section className="rounded-2xl border bg-gradient-to-br from-card to-primary/5 p-5 sm:p-7">
+      <div className="flex flex-wrap items-center gap-4">
+        <div className="flex size-20 shrink-0 items-center justify-center rounded-2xl bg-primary/10 text-3xl font-bold text-primary">{member.first_name?.[0]}{member.last_name?.[0]}</div>
+        <div className="min-w-0 flex-1"><p className="text-xs font-semibold uppercase tracking-widest text-muted-foreground">Legajo digital · #{member.id}</p><h1 className="mt-1 break-words text-2xl font-bold tracking-tight sm:text-3xl">{member.first_name} {member.last_name}</h1><span className={`mt-2 inline-flex rounded-full border px-2.5 py-1 text-xs font-medium ${member.status === "active" ? "border-emerald-500/25 bg-emerald-500/10 text-emerald-700 dark:text-emerald-400" : "border-amber-500/25 bg-amber-500/10 text-amber-700 dark:text-amber-400"}`}>{status} · Estado administrativo</span></div>
       </div>
-
-      {/* Tarjetas de Información */}
-      <div className="grid grid-cols-1 md:grid-cols-2 gap-6">
-        <Card>
-          <CardHeader>
-            <CardTitle className="text-base flex items-center gap-2">
-              <Mail className="w-4 h-4 text-primary" /> Datos de Contacto
-            </CardTitle>
-          </CardHeader>
-          <CardContent className="space-y-3 text-sm">
-            <div className="flex justify-between border-b pb-2">
-              <span className="text-muted-foreground">Email:</span>
-              <span className="font-medium">{member.email || "-"}</span>
-            </div>
-            <div className="flex justify-between border-b pb-2">
-              <span className="text-muted-foreground">Teléfono:</span>
-              <span className="font-medium">{member.phone || "-"}</span>
-            </div>
-          </CardContent>
-        </Card>
-
-        <Card>
-          <CardHeader>
-            <CardTitle className="text-base flex items-center gap-2">
-              <CreditCard className="w-4 h-4 text-primary" /> Membresía Actual
-            </CardTitle>
-          </CardHeader>
-          <CardContent className="space-y-3 text-sm">
-            <div className="flex justify-between border-b pb-2">
-              <span className="text-muted-foreground">Plan:</span>
-              <span className="font-bold">
-                {member.plan_name ?? "Sin membresía"}
-              </span>
-            </div>
-            {member.plan_name && <div className="flex justify-between border-b pb-2"><span className="text-muted-foreground">Estado de pago:</span><Badge variant={member.subscription_payment_status === "paid" ? "default" : "outline"}>{member.subscription_payment_status === "paid" ? "Al día" : member.subscription_payment_status === "pending" ? "Pendiente de pago" : "Sin confirmar"}</Badge></div>}
-            <div className="flex justify-between border-b pb-2">
-              <span className="text-muted-foreground">Inicio:</span>
-              <span className="font-medium">
-                {member.subscription_start
-                  ? new Date(member.subscription_start).toLocaleDateString(
-                      "es-AR", { timeZone: "UTC" }
-                    )
-                  : "-"}
-              </span>
-            </div>
-            <div className="flex justify-between">
-              <span className="text-muted-foreground">Vencimiento:</span>
-              <span className="font-medium">
-                {member.subscription_end
-                  ? new Date(member.subscription_end).toLocaleDateString(
-                      "es-AR", { timeZone: "UTC" }
-                    )
-                  : "-"}
-              </span>
-            </div>
-          </CardContent>
-        </Card>
-      </div>
-
-      <Card>
-        <CardHeader>
-          <CardTitle className="text-base flex items-center gap-2">
-            <Dumbbell className="w-4 h-4 text-primary" /> Entrenador asignado
-          </CardTitle>
-        </CardHeader>
-        <CardContent>
-          {assignedTrainer ? (
-            <div className="flex flex-wrap items-center gap-3">
-              <div>
-                <p className="font-semibold">{assignedTrainer.first_name} {assignedTrainer.last_name}</p>
-                <p className="text-sm text-muted-foreground">{assignedTrainer.specialization || "Sin especialización registrada"}</p>
-              </div>
-              <Badge variant={assignedTrainer.is_active ? "default" : "secondary"}>
-                {assignedTrainer.is_active ? "Activo" : "Inactivo"}
-              </Badge>
-            </div>
-          ) : (
-            <p className="text-sm text-muted-foreground">
-              Sin entrenador asignado. Podés asignar uno desde Editar.
-            </p>
-          )}
-        </CardContent>
-      </Card>
+      <div className="mt-5 border-t pt-4"><MemberActions member={member}/></div>
+    </section>
+    <div className="grid gap-3 sm:grid-cols-3">
+      {[
+        { label: "Estado de pago", value: payment, icon: <CreditCard className="size-5"/>, color: paymentColor },
+        { label: "Vencimiento", value: member.subscription_end ? dateLabel(member.subscription_end) : "Sin membresía vigente", icon: <CalendarDays className="size-5"/>, color: "" },
+        { label: "Entrenador", value: trainerName, icon: <Dumbbell className="size-5"/>, color: "" },
+      ].map(item => <div key={item.label} className="min-w-0 rounded-2xl border bg-card p-4"><div className="mb-3 text-primary">{item.icon}</div><p className="text-xs text-muted-foreground">{item.label}</p><p className={`mt-1 break-words text-lg font-semibold ${item.color}`}>{item.value}</p></div>)}
     </div>
-  );
+    <div className="grid gap-4 lg:grid-cols-2">
+      <Panel title="Datos personales" icon={<User className="size-4"/>}><dl className="grid gap-4 sm:grid-cols-2"><Field label="Nombre" value={member.first_name}/><Field label="Apellido" value={member.last_name}/><Field label="DNI" value={member.dni}/><Field label="Fecha de nacimiento" value={dateLabel(member.date_of_birth)}/><Field label="Género" value={member.gender}/><Field label="Fecha de alta" value={dateLabel(member.join_date)}/></dl></Panel>
+      <Panel title="Membresía actual" icon={<CreditCard className="size-4"/>}><dl className="space-y-3"><Field label="Plan" value={member.plan_name || "Sin membresía"}/><Field label="Estado de pago" value={payment}/><Field label="Inicio" value={member.subscription_start ? dateLabel(member.subscription_start) : "No aplica"}/><Field label="Vencimiento" value={member.subscription_end ? dateLabel(member.subscription_end) : "No aplica"}/></dl></Panel>
+      <Panel title="Datos de contacto" icon={<Phone className="size-4"/>}><dl className="space-y-3"><Field label="Correo electrónico" value={member.email}/><Field label="Teléfono" value={member.phone}/><Field label="Domicilio" value={member.address}/></dl></Panel>
+      <Panel title="Contacto de emergencia" icon={<HeartPulse className="size-4"/>}><dl className="space-y-3"><Field label="Persona de contacto" value={member.emergency_contact}/><Field label="Teléfono de emergencia" value={member.emergency_phone}/></dl></Panel>
+    </div>
+    <Panel title="Entrenador asignado" icon={<Dumbbell className="size-4"/>}>{trainer ? <dl className="grid gap-4 sm:grid-cols-3"><Field label="Nombre" value={trainerName}/><Field label="Especialidad" value={trainer.specialization}/><Field label="Estado" value={trainer.is_active ? "Activo" : "Inactivo"}/></dl> : <p className="text-sm text-muted-foreground">Sin entrenador asignado. Podés asignar uno desde Editar ficha.</p>}</Panel>
+    <section className="rounded-2xl border border-destructive/25 bg-card p-5"><h2 className="flex items-center gap-2 font-semibold"><Shield className="size-4"/> Gestión administrativa</h2><p className="mb-4 mt-2 text-sm text-muted-foreground">Administrá el estado del alumno. Estas acciones son independientes del pago de su membresía.</p><MemberActions member={member} section="administrative"/></section>
+  </div>;
 }
