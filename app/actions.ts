@@ -530,8 +530,6 @@ export async function getMembers(query: string = ""): Promise<Member[]> {
     m.created_at,
     m.updated_at,
     m.join_date,
-    m.avatar_url,
-    m.photo_url,
         mp.name AS plan_name,
         s.status AS subscription_status,
         s.payment_status AS subscription_payment_status,
