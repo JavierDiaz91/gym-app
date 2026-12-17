@@ -11,6 +11,11 @@ import { CTA } from "@/components/landing/cta"
 import { Footer } from "@/components/landing/footer"
 
 import {
+  getPublicLandingMedia,
+  resolveLandingImage,
+} from "@/lib/landing/media"
+
+import {
   SITE_URL,
   SITE_NAME,
   SITE_TITLE,
@@ -18,6 +23,8 @@ import {
   SITE_OG_IMAGE,
   IS_PUBLIC_PRODUCTION,
 } from "@/lib/seo"
+
+export const revalidate = 300
 
 export const metadata: Metadata = {
   title: SITE_TITLE,
@@ -58,18 +65,32 @@ export const metadata: Metadata = {
   },
 }
 
-export default function Home() {
+export default async function Home() {
+  const media = await getPublicLandingMedia()
+
+  const images = {
+    dashboard: resolveLandingImage(media, "dashboard"),
+    members: resolveLandingImage(media, "members"),
+    reports: resolveLandingImage(media, "reports"),
+    memberships: resolveLandingImage(media, "memberships"),
+    trainer: resolveLandingImage(media, "trainer"),
+    planner: resolveLandingImage(media, "planner"),
+    student: resolveLandingImage(media, "student"),
+    classes: resolveLandingImage(media, "classes"),
+    attendance: resolveLandingImage(media, "attendance"),
+  }
+
   return (
-    <main className="min-h-screen">
-      <Header />
-      <Hero />
-      <Services />
-      <Showcase />
-      <Classes />
-      <Pricing />
-      <PaymentTrust />
-      <CTA />
-      <Footer />
-    </main>
-  )
+  <main className="min-h-screen overflow-x-clip">
+    <Header />
+    <Hero images={images} />
+    <Services images={images} />
+    <Showcase images={images} />
+    <Classes />
+    <PaymentTrust />
+    <Pricing />
+    <CTA />
+    <Footer />
+  </main>
+)
 }
