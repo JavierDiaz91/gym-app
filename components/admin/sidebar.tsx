@@ -24,6 +24,7 @@ import {
   Receipt,
   Activity,
   Settings2,
+  Globe2,
   ChevronDown,
 } from "lucide-react";
 import { cn } from "@/lib/utils";
@@ -49,6 +50,7 @@ const navItems = [
   { href: "/admin/modulos", label: "Módulos", icon: Settings2, roles: ["superadmin"] },
   { href: "/admin/facturacion", label: "Facturación", icon: Receipt, roles: ["superadmin"] },
   { href: "/admin/actividad", label: "Actividad", icon: Activity, roles: ["superadmin"] },
+  { href: "/admin/pagina-comercial", label: "Página comercial", icon: Globe2, roles: ["superadmin"] },
   { href: "/admin/configuracion-kivra", label: "Configuración Kivra", icon: Settings2, roles: ["superadmin"] },
 
   // Funciones operativas de un gimnasio: requieren tenant (gym_id).

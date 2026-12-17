@@ -1,100 +1,172 @@
+
 import {
   MonitorPlay,
   CheckCircle2,
-} from "lucide-react";
+  MessageCircle,
+} from "lucide-react"
 
-import { ContactForm } from "./contact-form";
+import { ContactForm } from "./contact-form"
+
+const benefits = [
+  "Demostración personalizada del sistema",
+  "Conocé los módulos y funcionalidades",
+  "Una solución adaptada a tu gimnasio",
+  "Sin compromiso de contratación",
+]
 
 export function CTA() {
   return (
     <section
       id="contacto"
-      className="scroll-mt-24 bg-[#071320] px-6 pt-8 pb-16 lg:pt-10 lg:pb-24"
+      className="relative isolate scroll-mt-24 overflow-hidden border-t border-white/[0.06] bg-[#081522] py-9 text-white sm:py-12 lg:py-14"
     >
-      <div className="mx-auto max-w-7xl">
-        <div className="overflow-hidden rounded-3xl border border-white/10 bg-gradient-to-br from-[#102536] to-[#091725] p-6 sm:p-10 lg:p-14">
 
-          <div className="grid items-start gap-12 lg:grid-cols-[0.85fr_1.15fr] lg:gap-16">
+      {/* Iluminación ambiental */}
+      <div
+        aria-hidden="true"
+        className="pointer-events-none absolute inset-0 -z-10 overflow-hidden"
+      >
+        <div className="absolute -left-32 top-0 size-80 rounded-full bg-[#00d5d0]/[0.06] blur-[120px]" />
+
+        <div className="absolute -right-32 bottom-0 size-80 rounded-full bg-blue-600/[0.08] blur-[120px]" />
+      </div>
+
+      <div className="mx-auto max-w-[1440px] px-4 sm:px-6 lg:px-10">
+
+        <div className="relative overflow-hidden rounded-2xl border border-[#00d5d0]/15 bg-gradient-to-br from-[#0d2430] via-[#0d2030] to-[#091522] p-4 shadow-lg shadow-black/15 sm:p-6 lg:p-8">
+
+          <div
+            aria-hidden="true"
+            className="pointer-events-none absolute -left-24 top-0 size-80 rounded-full bg-[#00d5d0]/[0.07] blur-[100px]"
+          />
+
+          <div className="relative grid min-w-0 items-center gap-6 lg:grid-cols-[0.9fr_1.1fr] lg:gap-8">
 
             {/* Información comercial */}
-            <div className="lg:sticky lg:top-28">
+            <div className="min-w-0">
 
-              <span className="text-xs font-semibold uppercase tracking-[0.2em] text-[#00d5d0]">
-                Hablemos de tu gimnasio
-              </span>
+              <div className="mb-4 flex items-center gap-3">
 
-              <h2 className="mt-5 text-4xl font-semibold leading-tight tracking-tight text-white sm:text-5xl">
-                El próximo paso de tu gimnasio.
-              </h2>
+                <div className="flex size-11 shrink-0 items-center justify-center rounded-xl border border-[#00d5d0]/20 bg-[#00d5d0]/10">
 
-              <p className="mt-6 text-base leading-relaxed text-slate-400">
-                Descubrí cómo Kivra puede ayudarte a
-                simplificar la gestión de tu gimnasio,
-                conectar a tu equipo y mejorar la
-                experiencia de tus alumnos.
-              </p>
+                  <MessageCircle
+                    aria-hidden="true"
+                    className="size-5 text-[#00d5d0]"
+                    strokeWidth={1.7}
+                  />
 
-              <div className="mt-8 space-y-4">
-                {[
-                  "Demostración personalizada del sistema",
-                  "Conocé los módulos y funcionalidades",
-                  "Una solución adaptada a tu gimnasio",
-                  "Sin compromiso de contratación",
-                ].map((item) => (
-                  <div
-                    key={item}
-                    className="flex items-center gap-3"
-                  >
-                    <CheckCircle2 className="h-5 w-5 shrink-0 text-[#00d5d0]" />
+                </div>
 
-                    <span className="text-sm text-slate-300">
-                      {item}
-                    </span>
-                  </div>
-                ))}
+                <p className="text-[11px] font-semibold uppercase tracking-[0.14em] text-[#00d5d0]">
+                  Hablemos de tu gimnasio
+                </p>
+
               </div>
 
-              <div className="mt-10 border-t border-white/10 pt-8">
+              <h2 className="text-3xl font-semibold leading-tight tracking-[-0.045em] sm:text-4xl lg:text-[2.75rem]">
 
-                <div className="flex items-start gap-4">
-                  <div className="rounded-xl bg-[#00d5d0]/10 p-3">
-                    <MonitorPlay className="h-5 w-5 text-[#00d5d0]" />
+                El futuro de tu gimnasio
+
+                <span className="block bg-gradient-to-r from-sky-400 to-[#00d5d0] bg-clip-text text-transparent">
+                  empieza acá.
+                </span>
+
+              </h2>
+
+              <p className="mt-3 max-w-xl text-sm leading-relaxed text-slate-400 sm:text-base">
+                Descubrí cómo Kivra puede ayudarte a
+                simplificar tu gestión, conectar a tu equipo
+                y mejorar la experiencia de tus alumnos.
+              </p>
+
+              {/* Beneficios de la demostración */}
+              <ul className="mt-5 space-y-2.5">
+
+                {benefits.map((item) => (
+                  <li
+                    key={item}
+                    className="flex items-start gap-2.5"
+                  >
+
+                    <CheckCircle2
+                      aria-hidden="true"
+                      className="mt-0.5 size-4 shrink-0 text-[#00d5d0]"
+                      strokeWidth={1.7}
+                    />
+
+                    <span className="text-sm leading-relaxed text-slate-300">
+                      {item}
+                    </span>
+
+                  </li>
+                ))}
+
+              </ul>
+
+              {/* Demostración */}
+              <div className="mt-5 rounded-xl border border-white/[0.08] bg-[#071320]/50 p-4">
+
+                <div className="flex items-start gap-3">
+
+                  <div className="flex size-10 shrink-0 items-center justify-center rounded-lg border border-[#00d5d0]/15 bg-[#00d5d0]/10">
+
+                    <MonitorPlay
+                      aria-hidden="true"
+                      className="size-5 text-[#00d5d0]"
+                      strokeWidth={1.7}
+                    />
+
                   </div>
 
-                  <div>
-                    <h3 className="font-medium text-white">
+                  <div className="min-w-0">
+
+                    <h3 className="text-sm font-semibold text-white sm:text-base">
                       Conocé Kivra en acción
                     </h3>
 
-                    <p className="mt-1 text-sm leading-relaxed text-slate-400">
+                    <p className="mt-1.5 text-sm leading-relaxed text-slate-400">
                       Te mostramos cómo funciona la plataforma
                       y resolvemos tus consultas.
                     </p>
+
                   </div>
+
                 </div>
 
               </div>
+
             </div>
 
             {/* Formulario comercial */}
-            <div className="rounded-2xl border border-white/10 bg-[#071320]/70 p-5 sm:p-8">
+            <div className="min-w-0 rounded-xl border border-white/[0.08] bg-[#071320]/80 p-4 shadow-lg shadow-black/10 sm:p-6">
 
-              <h3 className="text-2xl font-semibold text-white">
-                Solicitá una demostración
-              </h3>
+              <div className="mb-4 border-b border-white/[0.08] pb-3">
 
-              <p className="mb-7 mt-2 text-sm leading-relaxed text-slate-400">
-                Completá tus datos y nos pondremos en
-                contacto con vos.
-              </p>
+                <p className="text-[11px] font-semibold uppercase tracking-[0.14em] text-[#00d5d0]">
+                  Contacto comercial
+                </p>
+
+                <h3 className="mt-2 text-2xl font-semibold tracking-[-0.03em] text-white sm:text-3xl">
+                  Solicitá una demo
+                </h3>
+
+                <p className="mt-2 text-sm leading-relaxed text-slate-400">
+                  Completá tus datos y nos pondremos en
+                  contacto con vos para conocer tu gimnasio.
+                </p>
+
+              </div>
 
               <ContactForm />
 
             </div>
 
           </div>
+
         </div>
+
       </div>
+
     </section>
-  );
+  )
 }
