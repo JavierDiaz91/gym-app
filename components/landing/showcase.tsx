@@ -1,64 +1,86 @@
 
-"use client";
+"use client"
 
-import { useState } from "react";
-import Image from "next/image";
+import { useState } from "react"
+import Link from "next/link"
+
 import {
   LayoutDashboard,
   Dumbbell,
   Smartphone,
   CalendarDays,
   CheckCircle2,
-  Maximize2,
-  X,
-} from "lucide-react";
-import {
-  Dialog,
-  DialogContent,
-  DialogTitle,
-} from "@/components/ui/dialog";
+  ArrowRight,
+  Monitor,
+  type LucideIcon,
+} from "lucide-react"
 
-const profiles = [
+import { ProductPreview } from "@/components/landing/product-preview"
+
+import type {
+  LandingImages,
+  LandingMediaKey,
+} from "@/lib/landing/media-config"
+
+interface ShowcaseProps {
+  images: LandingImages
+}
+
+interface Profile {
+  id: string
+  imageKey: LandingMediaKey
+  label: string
+  category: string
+  icon: LucideIcon
+  title: string
+  description: string
+  features: string[]
+}
+
+const profiles: Profile[] = [
   {
     id: "admin",
+    imageKey: "dashboard",
     label: "Administrador",
+    category: "GESTIÓN INTELIGENTE",
     icon: LayoutDashboard,
     title: "El control de tu gimnasio, en tus manos.",
     description:
-      "Centralizá la gestión administrativa y financiera de tu gimnasio desde un único panel.",
-    image: "/landing/administrador.png",
+      "Administrá tu negocio, conocé tus ingresos y simplificá las tareas de todos los días.",
     features: [
-      "Indicadores de actividad e ingresos",
-      "Gestión de alumnos y membresías",
+      "Dashboard con indicadores de gestión",
+      "Administración de alumnos y membresías",
       "Control de cobros y asistencias",
-      "Reportes y configuración del gimnasio",
+      "Reportes financieros y operativos",
     ],
   },
   {
     id: "trainer",
+    imageKey: "trainer",
     label: "Entrenador",
+    category: "GESTIÓN DEPORTIVA",
     icon: Dumbbell,
-    title: "Profesionalizá cada entrenamiento.",
+    title: "Más tiempo para entrenar.",
     description:
-      "Organizá tus alumnos, planificá entrenamientos y realizá el seguimiento de su evolución.",
-    image: "/landing/entrenador.png",
+      "Organizá tus alumnos y ofrecé una experiencia de entrenamiento personalizada.",
     features: [
       "Administración de alumnos vinculados",
       "Biblioteca personal de ejercicios",
-      "Asignación de entrenamientos",
-      "Seguimiento deportivo",
+      "Asignación de planes de entrenamiento",
+      "Seguimiento del progreso deportivo",
     ],
   },
   {
     id: "planner",
+    imageKey: "planner",
     label: "Planificador",
+    category: "PLANIFICACIÓN PROFESIONAL",
     icon: CalendarDays,
-    title: "Entrenamientos con una estructura profesional.",
+    title: "Cada entrenamiento tiene un propósito.",
     description:
-      "Diseñá planes deportivos organizados por semanas, días y bloques de entrenamiento.",
-    image: "/landing/planificador.png",
+      "Diseñá programas deportivos adaptados a las necesidades de cada alumno.",
     features: [
-      "Planificación de múltiples semanas",
+      "Planificación por semanas y días",
       "Entrada en calor, fuerza y circuitos",
       "Ejercicios con imágenes",
       "Publicación y asignación de planes",
@@ -66,192 +88,254 @@ const profiles = [
   },
   {
     id: "member",
+    imageKey: "student",
     label: "Alumno",
+    category: "EXPERIENCIA DEL ALUMNO",
     icon: Smartphone,
     title: "Tu gimnasio, siempre con vos.",
     description:
-      "Una experiencia personal para consultar entrenamientos, membresías y actividad desde cualquier dispositivo.",
-    image: "/landing/alumno.png",
+      "Accedé a tus entrenamientos, membresías y actividades desde cualquier dispositivo.",
     features: [
-      "Consulta de membresía y vencimiento",
-      "Planes de entrenamiento asignados",
+      "Rutinas y entrenamientos asignados",
+      "Consulta de membresías y vencimientos",
       "Reservas de clases",
       "Historial de pagos y actividad",
     ],
   },
-];
+]
 
-export function Showcase() {
-  const [active, setActive] = useState("admin");
-  const [expanded, setExpanded] = useState(false);
+export function Showcase({ images }: ShowcaseProps) {
+  const [active, setActive] = useState("admin")
 
   const profile =
-    profiles.find((item) => item.id === active) ?? profiles[0];
+    profiles.find((item) => item.id === active) ??
+    profiles[0]
+
+  const Icon = profile.icon
+  const image = images[profile.imageKey]
 
   return (
     <section
       id="perfiles"
-      className="scroll-mt-20 border-t border-white/[0.06] bg-[#071320] py-16 text-white lg:py-24"
+      className="relative isolate scroll-mt-20 overflow-hidden border-t border-white/[0.06] bg-[#081522] py-9 text-white sm:py-12 lg:py-14"
     >
-      <div className="mx-auto max-w-7xl px-6 sm:px-8">
+
+      {/* Iluminación ambiental */}
+      <div
+        aria-hidden="true"
+        className="pointer-events-none absolute inset-0 -z-10 overflow-hidden"
+      >
+        <div className="absolute -left-40 top-1/3 size-[350px] rounded-full bg-blue-600/[0.07] blur-[130px]" />
+
+        <div className="absolute -right-40 bottom-0 size-[350px] rounded-full bg-[#00d5d0]/[0.07] blur-[130px]" />
+      </div>
+
+      <div className="mx-auto max-w-[1440px] px-4 sm:px-6 lg:px-10">
 
         {/* Encabezado */}
-        <div className="mx-auto mb-10 max-w-3xl text-center">
-          <p className="text-xs font-semibold uppercase tracking-[0.18em] text-cyan-300">
+        <div className="mx-auto mb-6 max-w-3xl text-center sm:mb-8">
+
+          <p className="text-[11px] font-semibold uppercase tracking-[0.16em] text-[#00d5d0]">
             Conocé Kivra por dentro
           </p>
 
-          <h2 className="mt-4 text-3xl font-semibold tracking-[-0.045em] sm:text-4xl lg:text-5xl">
-            Tres experiencias.
-            <span className="block text-cyan-300">
-              Un mismo gimnasio.
+          <h2 className="mt-2.5 text-3xl font-semibold leading-tight tracking-[-0.045em] sm:text-4xl lg:text-[2.75rem]">
+
+            Una plataforma.{" "}
+
+            <span className="bg-gradient-to-r from-sky-400 to-[#00d5d0] bg-clip-text text-transparent">
+              Todo tu gimnasio conectado.
             </span>
+
           </h2>
 
-          <p className="mt-5 text-base leading-7 text-slate-400 sm:text-lg">
-            Descubrí cómo funciona Kivra con herramientas
-            específicas para cada perfil.
+          <p className="mx-auto mt-3 max-w-xl text-sm leading-relaxed text-slate-400 sm:text-base">
+
+            Un espacio para cada integrante de tu gimnasio.
+            Todo conectado en un mismo lugar.
+
           </p>
+
         </div>
 
         {/* Selector de perfiles */}
-        <div className="mx-auto mb-10 grid max-w-3xl grid-cols-2 gap-2 rounded-2xl border border-white/10 bg-white/[0.025] p-2 sm:grid-cols-4">
-          {profiles.map((item) => (
-            <button
-              key={item.id}
-              type="button"
-              aria-pressed={active === item.id}
-              onClick={() => setActive(item.id)}
-              className={`flex items-center justify-center gap-2 rounded-xl px-3 py-3 text-sm font-medium transition-colors ${
-                active === item.id
-                  ? "bg-[#00d5d0] text-[#071320]"
-                  : "text-slate-400 hover:bg-white/[0.05] hover:text-white"
-              }`}
-            >
-              <item.icon className="h-4 w-4 shrink-0" />
-              {item.label}
-            </button>
-          ))}
+        <div
+          role="group"
+          aria-label="Experiencias de Kivra"
+          className="mx-auto mb-4 grid max-w-4xl grid-cols-2 gap-1.5 rounded-xl border border-white/[0.08] bg-[#0b1927] p-1.5 sm:mb-5 sm:grid-cols-4"
+        >
+
+          {profiles.map((item) => {
+            const ProfileIcon = item.icon
+            const isActive = active === item.id
+
+            return (
+              <button
+                key={item.id}
+                type="button"
+                aria-pressed={isActive}
+                onClick={() => setActive(item.id)}
+                className={`flex min-h-11 min-w-0 items-center justify-center gap-2 rounded-lg px-2 py-2 text-xs font-semibold transition-colors duration-200 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#00d5d0] sm:text-sm ${
+                  isActive
+                    ? "bg-[#00d5d0] text-[#071320]"
+                    : "text-slate-400 hover:bg-white/[0.05] hover:text-white"
+                }`}
+              >
+
+                <ProfileIcon
+                  aria-hidden="true"
+                  className="size-4 shrink-0"
+                />
+
+                {item.label}
+
+              </button>
+            )
+          })}
+
         </div>
 
-        {/* Presentación del perfil */}
-        <div className="grid items-center gap-8 lg:grid-cols-[0.75fr_1.25fr] lg:gap-12">
+        {/* Presentación del perfil seleccionado */}
+        <div className="overflow-hidden rounded-2xl border border-white/[0.08] bg-gradient-to-br from-[#0d2030] to-[#091522] p-4 shadow-lg shadow-black/15 sm:p-5 lg:p-6">
 
-          {/* Información comercial */}
-          <div key={profile.id}>
-            <div className="mb-5 flex h-12 w-12 items-center justify-center rounded-2xl border border-cyan-400/20 bg-cyan-400/10">
-              <profile.icon className="h-6 w-6 text-cyan-300" />
-            </div>
+          <div
+            key={profile.id}
+            className="grid min-w-0 items-center gap-5 lg:grid-cols-[0.8fr_1.2fr] lg:gap-8"
+          >
 
-            <h3 className="text-2xl font-semibold leading-tight tracking-tight sm:text-3xl">
-              {profile.title}
-            </h3>
+            {/* Información comercial */}
+            <div className="min-w-0">
 
-            <p className="mt-4 text-base leading-7 text-slate-400">
-              {profile.description}
-            </p>
+              <div className="flex items-center gap-3">
 
-            <ul className="mt-7 space-y-4">
-              {profile.features.map((feature) => (
-                <li
-                  key={feature}
-                  className="flex items-start gap-3"
-                >
-                  <CheckCircle2 className="mt-1 h-4 w-4 shrink-0 text-cyan-300" />
+                <div className="flex size-10 shrink-0 items-center justify-center rounded-xl border border-[#00d5d0]/15 bg-[#00d5d0]/10">
 
-                  <span className="text-sm leading-6 text-slate-300">
-                    {feature}
-                  </span>
-                </li>
-              ))}
-            </ul>
-          </div>
+                  <Icon
+                    aria-hidden="true"
+                    className="size-5 text-[#00d5d0]"
+                    strokeWidth={1.7}
+                  />
 
-          {/* Captura real del sistema */}
-          <div className="relative min-w-0">
-            <div className="pointer-events-none absolute -inset-4 rounded-3xl bg-cyan-400/10 blur-3xl" />
-
-            <div className="relative overflow-hidden rounded-2xl border border-white/10 bg-[#0b1b2b] shadow-2xl">
-
-              {/* Barra superior */}
-              <div className="flex items-center gap-3 border-b border-white/10 px-4 py-3">
-                <div className="flex gap-1.5">
-                  <span className="h-2.5 w-2.5 rounded-full bg-red-400/70" />
-                  <span className="h-2.5 w-2.5 rounded-full bg-amber-400/70" />
-                  <span className="h-2.5 w-2.5 rounded-full bg-emerald-400/70" />
                 </div>
 
-                <span className="text-xs text-slate-400">
-                  Kivra · {profile.label}
-                </span>
+                <p className="text-[10px] font-semibold uppercase tracking-[0.12em] text-[#00d5d0] sm:text-xs">
 
-                <button
-                  type="button"
-                  onClick={() => setExpanded(true)}
-                  aria-label="Ampliar captura"
-                  className="ml-auto rounded-lg p-2 text-slate-400 transition-colors hover:bg-white/10 hover:text-cyan-300"
-                >
-                  <Maximize2 className="h-4 w-4" />
-                </button>
+                  {profile.category}
+
+                </p>
+
               </div>
 
-              {/* Imagen */}
-              <button
-                type="button"
-                onClick={() => setExpanded(true)}
-                aria-label={`Ampliar vista de ${profile.label}`}
-                className="block w-full cursor-zoom-in"
+              <h3 className="mt-3 text-2xl font-semibold leading-tight tracking-[-0.04em] sm:text-3xl">
+
+                {profile.title}
+
+              </h3>
+
+              <p className="mt-2.5 max-w-lg text-sm leading-relaxed text-slate-400 sm:text-base">
+
+                {profile.description}
+
+              </p>
+
+              {/* Funcionalidades */}
+              <ul className="mt-4 space-y-2.5">
+
+                {profile.features.map((feature) => (
+                  <li
+                    key={feature}
+                    className="flex items-start gap-2 text-sm leading-relaxed text-slate-300"
+                  >
+
+                    <CheckCircle2
+                      aria-hidden="true"
+                      className="mt-0.5 size-4 shrink-0 text-[#00d5d0]"
+                    />
+
+                    <span>{feature}</span>
+
+                  </li>
+                ))}
+
+              </ul>
+
+              {/* Acción comercial */}
+              <Link
+                href="#contacto"
+                className="mt-5 inline-flex min-h-11 w-full items-center justify-center gap-2 rounded-xl bg-[#00d5d0] px-5 text-sm font-semibold text-[#071320] transition-colors hover:bg-cyan-300 sm:w-auto"
               >
-                <div className="relative w-full bg-[#050a12]">
-                  <Image
-  src={profile.image}
-  alt={`Captura real de Kivra - ${profile.label}`}
-  width={1920}
-  height={1080}
-  sizes="(max-width: 1024px) 100vw, 70vw"
-  className="block h-auto w-full"
-/>
-                </div>
-              </button>
+
+                Solicitar una demo
+
+                <ArrowRight
+                  aria-hidden="true"
+                  className="size-4 shrink-0"
+                />
+
+              </Link>
+
             </div>
 
-            <p className="mt-4 text-center text-xs text-slate-400">
-              Captura real de Kivra · Entorno de demostración
-            </p>
+            {/* Captura del producto */}
+            <div className="relative min-w-0">
+
+              <ProductPreview
+                src={image}
+                title={profile.label}
+                description={profile.title}
+                variant="desktop"
+                aspectRatio="landscape"
+                showHeader={true}
+                showCaption={false}
+                className="rounded-xl shadow-none"
+              />
+
+            </div>
+
           </div>
+
         </div>
+
+        {/* Compatibilidad multidispositivo */}
+        <div className="mt-4 flex flex-wrap items-center justify-center gap-x-5 gap-y-2 text-xs text-slate-400 sm:text-sm">
+
+          <span className="flex items-center gap-1.5">
+
+            <Monitor
+              aria-hidden="true"
+              className="size-4 text-[#00d5d0]"
+            />
+
+            Computadora
+
+          </span>
+
+          <span className="flex items-center gap-1.5">
+
+            <Smartphone
+              aria-hidden="true"
+              className="size-4 text-[#00d5d0]"
+            />
+
+            Celular y tablet
+
+          </span>
+
+          <span className="flex items-center gap-1.5">
+
+            <CheckCircle2
+              aria-hidden="true"
+              className="size-4 text-[#00d5d0]"
+            />
+
+            Sin instalaciones complicadas
+
+          </span>
+
+        </div>
+
       </div>
 
-      {/* Visor ampliado */}
-      <Dialog open={expanded} onOpenChange={setExpanded}>
-        <DialogContent className="max-h-[95vh] w-[95vw] max-w-[1400px] overflow-auto border-white/10 bg-[#071320] p-3 text-white sm:max-w-[1400px] sm:p-5">
-
-          <DialogTitle className="flex items-center gap-3 pr-8 text-base">
-            <profile.icon className="h-5 w-5 text-cyan-300" />
-            Kivra · {profile.label}
-          </DialogTitle>
-
-          <div className="relative h-[75vh] w-full">
-            <Image
-              src={profile.image}
-              alt={`Vista ampliada de ${profile.label}`}
-              fill
-              sizes="95vw"
-              className="object-contain"
-            />
-          </div>
-
-          <button
-            type="button"
-            onClick={() => setExpanded(false)}
-            className="mx-auto flex items-center gap-2 rounded-xl border border-white/10 px-5 py-2 text-sm text-slate-300 hover:bg-white/10"
-          >
-            <X className="h-4 w-4" />
-            Cerrar vista
-          </button>
-
-        </DialogContent>
-      </Dialog>
     </section>
-  );
+  )
 }

@@ -1,57 +1,70 @@
-
-import Image from "next/image";
-import { ExternalLink } from "lucide-react";
+import Image from "next/image"
+import { ExternalLink } from "lucide-react"
 
 interface CertificationBadgeProps {
-  variant?: "hero" | "footer";
+  variant?: "hero" | "footer"
 }
 
 export function CertificationBadge({
   variant = "footer",
 }: CertificationBadgeProps) {
-  const certificate = "/certificates/mercadopago-checkout-pro.pdf";
-  const badge = "/certificates/mercadopago-checkout-pro-badge.svg";
-  const isHero = variant === "hero";
+  const certificate =
+    "/certificates/mercadopago-checkout-pro.pdf"
+
+  const badge =
+    "/certificates/mercadopago-checkout-pro-badge.svg"
+
+  const isHero = variant === "hero"
 
   return (
     <a
       href={certificate}
       target="_blank"
       rel="noopener noreferrer"
-      aria-label="Ver certificado de Mercado Pago Checkout Pro"
-      className={`group inline-flex max-w-full items-center gap-3
-        rounded-2xl border border-cyan-400/20
-        bg-[#0b1b2b]/80 transition-all
-        hover:border-cyan-400/50 hover:bg-[#102536]
-        ${isHero ? "px-4 py-3" : "px-3 py-2"}`}
+      aria-label="Ver certificado profesional de Mercado Pago Checkout Pro en una nueva pestaña"
+      className={`group inline-flex max-w-full items-center gap-3 rounded-xl border border-[#00d5d0]/15 bg-[#0b1927] transition-colors duration-300 hover:border-[#00d5d0]/35 hover:bg-[#0d2430] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#00d5d0] ${
+        isHero ? "px-4 py-3" : "px-3 py-3"
+      }`}
     >
-      <Image
-        src={badge}
-        alt="Insignia oficial Mercado Pago Checkout Pro"
-        width={276}
-        height={200}
-        unoptimized
-        className={`shrink-0 object-contain
-          ${isHero ? "h-auto w-20" : "h-auto w-16"}`}
-      />
+
+      <div className="flex shrink-0 items-center justify-center rounded-lg border border-white/[0.06] bg-[#071320] p-2">
+
+        <Image
+          src={badge}
+          alt="Insignia oficial Mercado Pago Checkout Pro"
+          width={276}
+          height={200}
+          unoptimized
+          className={`h-auto object-contain ${
+            isHero ? "w-20" : "w-16"
+          }`}
+        />
+
+      </div>
 
       <div className="min-w-0">
-        <p className="text-[10px] font-bold uppercase tracking-wider text-cyan-300">
+
+        <p className="text-[10px] font-semibold uppercase tracking-wider text-[#00d5d0]">
           Desarrollador certificado
         </p>
 
-        <p className="mt-1 text-xs font-semibold text-slate-200">
+        <p className="mt-1 text-xs font-semibold leading-relaxed text-slate-200">
           Mercado Pago · Checkout Pro
         </p>
 
-        <p className="mt-1 flex items-center gap-1 text-[11px] text-slate-400 group-hover:text-cyan-300">
+        <p className="mt-2 flex items-center gap-1.5 text-[11px] text-slate-400 transition-colors group-hover:text-[#00d5d0]">
+
           Ver certificado
+
           <ExternalLink
             aria-hidden="true"
-            className="h-3 w-3 shrink-0"
+            className="size-3 shrink-0"
           />
+
         </p>
+
       </div>
+
     </a>
-  );
+  )
 }
