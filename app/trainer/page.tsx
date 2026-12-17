@@ -1,18 +1,22 @@
 import Link from "next/link";
 import { sql } from "@/lib/db";
-import StudentProgressChart, { type StudentOption, type StudentProgressRow } from "@/components/trainer/StudentProgressChart";
-import { 
-  Users, 
-  Dumbbell, 
-  TrendingUp, 
-  ArrowRight, 
-  UserPlus, 
-  PlusCircle
+import StudentProgressChart, {
+  type StudentOption,
+  type StudentProgressRow,
+} from "@/components/trainer/StudentProgressChart";
+import {
+  ArrowRight,
+  CalendarDays,
+  ClipboardList,
+  Dumbbell,
+  PlusCircle,
+  TrendingUp,
+  UserPlus,
+  Users,
 } from "lucide-react";
-import { getTrainerStats } from "@/app/actions";
-import { getSession } from "@/app/actions";
+import { getTrainerStats, getSession } from "@/app/actions";
 
-export const revalidate = 0; 
+export const revalidate = 0;
 
 export default async function TrainerDashboardPage() {
   const session = await getSession();
@@ -69,145 +73,217 @@ export default async function TrainerDashboardPage() {
     maxLoad: row.max_load == null ? null : Number(row.max_load),
   }));
 
-
   const stats = [
     {
       visible: showMembers,
-      title: "Alumnos Activos",
+      title: "Alumnos vinculados",
       value: totalAlumnos.toString(),
-      description: "Atletas vinculados a tu cuenta",
+      description: "En tu equipo de entrenamiento",
       icon: Users,
     },
     {
       visible: showTraining,
-      title: "Rutinas Creadas",
+      title: "Planificaciones",
       value: totalRutinas.toString(),
-      description: "Planificaciones creadas",
-      icon: Dumbbell,
+      description: "Planes creados por vos",
+      icon: ClipboardList,
     },
     {
-      visible: showTraining && showMembers,
-      title: "Ritmo de Asignación",
+      visible: showMembers && showTraining,
+      title: "Con plan asignado",
       value: `${assignmentRate}%`,
-      description: "Atletas con plan activo",
+      description: "Alumnos con asignación en estado activo",
       icon: TrendingUp,
     },
-  ].filter(stat => stat.visible);
+  ].filter((stat) => stat.visible);
+
+  const actions = [
+    {
+      visible: showTraining,
+      title: "Crear planificación",
+      description: "Creá un plan nuevo o reutilizá uno existente.",
+      href: "/trainer/rutinas/planes",
+      icon: PlusCircle,
+      primary: true,
+    },
+    {
+      visible: showMembers && showTraining,
+      title: "Asignar rutina",
+      description: "Elegí un alumno y asignale su plan.",
+      href: "/trainer/alumnos",
+      icon: ClipboardList,
+      primary: false,
+    },
+    {
+      visible: showMembers,
+      title: "Mis alumnos",
+      description: "Consultá y gestioná tus alumnos vinculados.",
+      href: "/trainer/alumnos",
+      icon: Users,
+      primary: false,
+    },
+    {
+      visible: showTraining,
+      title: "Biblioteca de ejercicios",
+      description: "Consultá y organizá tus ejercicios.",
+      href: "/trainer/ejercicios",
+      icon: Dumbbell,
+      primary: false,
+    },
+    {
+      visible: showMembers && showTraining,
+      title: "Asignación grupal",
+      description: "Gestioná asignaciones para varios alumnos.",
+      href: "/trainer/asignar-masivo",
+      icon: UserPlus,
+      primary: false,
+    },
+    {
+      visible: enabled.has("classes"),
+      title: "Mis clases",
+      description: "Consultá tus actividades grupales.",
+      href: "/trainer/clases",
+      icon: CalendarDays,
+      primary: false,
+    },
+  ].filter((action) => action.visible);
 
   return (
-    <div className="max-w-6xl mx-auto space-y-8 text-foreground transition-colors">
-      
-      {/* Banner Principal */}
-      <div className="bg-card p-6 sm:p-8 rounded-2xl border border-border shadow-xl relative overflow-hidden">
-        <div className="relative z-10 flex flex-col sm:flex-row sm:items-center justify-between gap-4">
-          <div>
-            <h1 className="text-2xl sm:text-3xl font-black text-foreground tracking-tight">
-              ¡Hola de nuevo, Profe! 👋
+    <div className="mx-auto w-full min-w-0 space-y-5 pb-4 text-foreground sm:space-y-6">
+      {/* Presentación */}
+      <header className="relative isolate overflow-hidden rounded-2xl border border-primary/20 bg-card p-3.5 sm:p-4 lg:p-6">
+        <div
+          aria-hidden="true"
+          className="pointer-events-none absolute -right-16 -top-24 -z-10 size-72 rounded-full bg-primary/10 blur-[90px]"
+        />
+
+        <div className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
+          <div className="min-w-0">
+            <p className="mb-1 text-sm font-medium text-primary">
+              Panel del entrenador
+            </p>
+            <h1 className="text-2xl font-semibold leading-tight tracking-tight sm:text-3xl">
+              ¡Hola, Profe!
             </h1>
-            <p className="text-sm text-muted-foreground mt-1">
-              {showTraining ? "Gestioná tus funcionalidades deportivas desde un solo lugar." : "Consultá las funcionalidades habilitadas para tu cuenta."}
+            <p className="mt-1.5 max-w-xl text-sm leading-relaxed text-muted-foreground sm:text-base">
+              {showTraining
+                ? "Organizá tus entrenamientos y acompañá el progreso de tus alumnos."
+                : "Consultá las herramientas habilitadas para tu cuenta."}
             </p>
           </div>
 
-          {showMembers && <div className="flex items-center gap-3">
+          {showMembers && (
             <Link
               href="/trainer/alumnos"
-              className="inline-flex items-center gap-2 bg-primary hover:bg-primary/90 text-primary-foreground font-extrabold text-xs px-4 py-2.5 rounded-xl shadow-md transition-all duration-200"
+              className="inline-flex min-h-12 w-full shrink-0 items-center justify-center gap-2 rounded-xl border border-border bg-background/60 px-4 py-3 text-sm font-semibold transition-colors hover:border-primary/40 hover:text-primary focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary sm:w-auto"
             >
-              <UserPlus className="w-4 h-4 text-primary-foreground" />
-              <span>Vincular Alumno</span>
+              <UserPlus aria-hidden="true" className="size-4 shrink-0" />
+              Vincular alumno
             </Link>
-          </div>}
+          )}
         </div>
-      </div>
+      </header>
 
-      {/* Grid de Tarjetas KPI / Métricas */}
-      {stats.length > 0 && <div className={`grid grid-cols-1 gap-5 ${stats.length === 3 ? "md:grid-cols-3" : stats.length === 2 ? "md:grid-cols-2" : ""}`}>
-        {stats.map((stat, idx) => {
-          const Icon = stat.icon;
-          return (
-            <div
-              key={idx}
-              className="bg-card p-5 rounded-2xl border border-border hover:border-primary/40 shadow-lg transition-all duration-300 flex flex-col justify-between group"
-            >
-              <div className="flex items-start justify-between">
-                <div>
-                  <span className="text-xs font-bold text-muted-foreground uppercase tracking-wider">
-                    {stat.title}
-                  </span>
-                  <h3 className="text-3xl font-black text-foreground mt-1 tracking-tight">
-                    {stat.value}
+      {/* Acciones frecuentes */}
+      {actions.length > 0 && (
+        <section aria-labelledby="trainer-actions-title" className="min-w-0">
+          <h2 id="trainer-actions-title" className="mb-3 text-lg font-semibold tracking-tight sm:text-xl">
+            ¿Qué querés hacer hoy?
+          </h2>
+
+          <div className="grid grid-cols-1 gap-3 sm:grid-cols-2 xl:grid-cols-3">
+            {actions.map(({ title, description, href, icon: Icon, primary }) => (
+              <Link
+                key={title}
+                href={href}
+                className={`group flex min-h-[88px] min-w-0 items-center gap-3 rounded-2xl border p-4 transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary sm:min-h-[96px] sm:gap-3 sm:p-4 ${
+                  primary
+                    ? "border-primary/40 bg-primary/10 hover:border-primary hover:bg-primary/15"
+                    : "border-border bg-card hover:border-primary/40 hover:bg-accent/50"
+                }`}
+              >
+                <div
+                  className={`flex size-11 shrink-0 items-center justify-center rounded-xl ${
+                    primary
+                      ? "bg-primary text-primary-foreground"
+                      : "border border-primary/15 bg-primary/10 text-primary"
+                  }`}
+                >
+                  <Icon aria-hidden="true" className="size-5" strokeWidth={1.8} />
+                </div>
+
+                <div className="min-w-0 flex-1">
+                  <h3 className="text-sm font-semibold leading-snug tracking-tight sm:text-base">
+                    {title}
                   </h3>
+                  <p className="mt-1 text-xs leading-relaxed text-muted-foreground sm:text-sm">
+                    {description}
+                  </p>
                 </div>
-                <div className="p-2.5 rounded-xl bg-primary/10 border border-primary/20 group-hover:border-primary/50 transition-colors">
-                  <Icon className="w-5 h-5 text-primary" />
+
+                <ArrowRight
+                  aria-hidden="true"
+                  className="size-4 shrink-0 text-primary transition-transform motion-safe:group-hover:translate-x-0.5"
+                />
+              </Link>
+            ))}
+          </div>
+        </section>
+      )}
+
+      {/* Indicadores existentes */}
+      {stats.length > 0 && (
+        <section aria-labelledby="trainer-stats-title" className="min-w-0">
+          <h2 id="trainer-stats-title" className="mb-3 text-lg font-semibold tracking-tight sm:text-xl">
+            Tu equipo en números
+          </h2>
+
+          <div className={`grid grid-cols-1 gap-3 ${
+            stats.length === 3
+              ? "sm:grid-cols-3"
+              : stats.length === 2
+                ? "sm:grid-cols-2"
+                : ""
+          }`}>
+            {stats.map(({ title, value, description, icon: Icon }) => (
+              <article
+                key={title}
+                className="min-w-0 rounded-2xl border border-border bg-card p-3.5 sm:p-4"
+              >
+                <div className="flex items-start justify-between gap-2">
+                  <div className="min-w-0">
+                    <h3 className="text-sm font-medium leading-snug text-muted-foreground">
+                      {title}
+                    </h3>
+                    <p className="mt-1 text-3xl font-semibold tracking-tight tabular-nums">
+                      {value}
+                    </p>
+                  </div>
+                  <div className="flex size-10 shrink-0 items-center justify-center rounded-xl bg-primary/10 text-primary">
+                    <Icon aria-hidden="true" className="size-5" strokeWidth={1.8} />
+                  </div>
                 </div>
-              </div>
-              <p className="text-xs text-muted-foreground mt-4 border-t border-border pt-3">
-                {stat.description}
-              </p>
-            </div>
-          );
-        })}
-      </div>}
-
-      {/* Secciones Principales / Accesos Directos */}
-      {(showMembers || showTraining) && <div className={`grid grid-cols-1 gap-6 ${showMembers && showTraining ? "md:grid-cols-2" : ""}`}>
-        
-        {/* Tarjeta 1: Gestionar Alumnos */}
-        {showMembers && <div className="bg-card p-6 rounded-2xl border border-border shadow-lg hover:border-primary/40 transition-all flex flex-col justify-between space-y-6">
-          <div className="space-y-3">
-            <div className="w-10 h-10 rounded-xl bg-primary/10 text-primary flex items-center justify-center border border-primary/20">
-              <Users className="w-5 h-5" />
-            </div>
-            <div>
-              <h2 className="text-lg font-extrabold text-foreground">Mis Alumnos</h2>
-              <p className="text-xs text-muted-foreground mt-1">
-                Consultá y gestioná los alumnos vinculados a tu cuenta.
-              </p>
-            </div>
+                <p className="mt-2 text-xs leading-relaxed text-muted-foreground">
+                  {description}
+                </p>
+              </article>
+            ))}
           </div>
+        </section>
+      )}
 
-          <Link
-            href="/trainer/alumnos"
-            className="w-full inline-flex items-center justify-between bg-secondary hover:bg-secondary/80 text-secondary-foreground font-semibold text-xs px-4 py-3 rounded-xl border border-border hover:border-primary/40 transition-all group"
-          >
-            <span>Ver listado de alumnos</span>
-            <ArrowRight className="w-4 h-4 text-muted-foreground group-hover:text-primary group-hover:translate-x-1 transition-all" />
-          </Link>
-        </div>}
+      {/* Seguimiento deportivo existente */}
+      {showMembers && showTraining && (
+        <section aria-label="Seguimiento deportivo" className="min-w-0">
+          <StudentProgressChart students={students} rows={progress} />
+        </section>
+      )}
 
-        {/* Tarjeta 2: Gestor de Rutinas */}
-        {showTraining && <div className="bg-card p-6 rounded-2xl border border-border shadow-lg hover:border-primary/40 transition-all flex flex-col justify-between space-y-6">
-          <div className="space-y-3">
-            <div className="w-10 h-10 rounded-xl bg-primary/10 text-primary flex items-center justify-center border border-primary/20">
-              <Dumbbell className="w-5 h-5" />
-            </div>
-            <div>
-              <h2 className="text-lg font-extrabold text-foreground">Planificador de Rutinas</h2>
-              <p className="text-xs text-muted-foreground mt-1">
-                Armá, editá y parametrizá plantillas técnicas de fuerza con indicadores RIR y pausas.
-              </p>
-            </div>
-          </div>
-
-          <Link
-            href="/trainer/rutinas"
-            className="w-full inline-flex items-center justify-between bg-primary hover:bg-primary/90 text-primary-foreground font-extrabold text-xs px-4 py-3 rounded-xl shadow-md transition-all duration-200 group"
-          >
-            <span className="flex items-center gap-2">
-              <PlusCircle className="w-4 h-4 text-primary-foreground" />
-              Ir al Gestor de Rutinas Oficial
-            </span>
-            <ArrowRight className="w-4 h-4 text-primary-foreground group-hover:translate-x-1 transition-all" />
-          </Link>
-        </div>}
-
-      </div>}
-
-      {/* Seguimiento al final: primero los accesos de uso diario. */}
-      {showMembers && showTraining && <StudentProgressChart students={students} rows={progress} />}
-      {!showMembers && !showTraining && <p className="text-muted-foreground">No hay funcionalidades deportivas habilitadas para este panel.</p>}
+      {actions.length === 0 && (
+        <div className="rounded-2xl border border-border bg-card p-6 text-sm text-muted-foreground">
+          No hay funcionalidades deportivas habilitadas para este panel.
+        </div>
+      )}
     </div>
   );
 }

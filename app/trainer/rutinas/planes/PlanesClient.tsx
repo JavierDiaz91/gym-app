@@ -1,73 +1,369 @@
 "use client";
 
-import { useState, useTransition } from "react";
+import { useState, type FormEvent } from "react";
 import { useRouter } from "next/navigation";
 import Link from "next/link";
+import {
+  AlertCircle, ArrowRight, CalendarDays, CheckCircle2,
+  ClipboardList, FileText, Plus, Search, Settings2,
+} from "lucide-react";
 import { createTrainingPlan, type PlanInput } from "./actions";
+import { Dialog, DialogContent, DialogDescription, DialogTitle } from "@/components/ui/dialog";
 
-type Plan = { id: number; title: string; description: string; durationWeeks: number; status: string; version: number };
-const fieldStyle = "mt-2 w-full rounded-xl border border-slate-300 bg-background px-3 py-2.5 text-sm outline-none transition focus:border-primary focus:ring-2 focus:ring-primary/20 dark:border-slate-700";
-const initial: PlanInput = { title:"", description:"", durationWeeks:4, discipline:"", objective:"", level:"", audience:"" };
-export default function PlanesClient({ plans, categories, setupError }: { plans: Plan[]; categories: {id:string;dimension:string;slug:string;label:string;origin:string}[]; setupError?: string }) {
+type Plan = {
+  id: number;
+  title: string;
+  description: string;
+  durationWeeks: number;
+  status: string;
+  version: number;
+};
+
+type Category = {
+  id: string;
+  dimension: string;
+  slug: string;
+  label: string;
+  origin: string;
+};
+
+type Filter = "all" | "draft" | "published";
+
+const dimensions = ["discipline", "objective", "level", "audience"] as const;
+
+const dimensionLabels = {
+  discipline: "Disciplina",
+  objective: "Objetivo",
+  level: "Nivel",
+  audience: "Dirigido a",
+};
+
+const createInitial = (): PlanInput => ({
+  title: "",
+  description: "",
+  durationWeeks: 4,
+  discipline: "",
+  objective: "",
+  level: "",
+  audience: "",
+});
+
+const fieldClass =
+  "w-full min-w-0 rounded-xl border border-border bg-background px-3 py-3 text-base text-foreground outline-none placeholder:text-muted-foreground focus:border-primary focus:ring-2 focus:ring-primary/20 disabled:opacity-60 sm:text-sm";
+
+const primaryClass =
+  "inline-flex min-h-12 items-center justify-center gap-2 rounded-xl bg-primary px-4 py-3 text-sm font-semibold text-primary-foreground transition-colors hover:bg-primary/90 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary focus-visible:ring-offset-2 disabled:cursor-not-allowed disabled:opacity-50";
+
+const secondaryClass =
+  "inline-flex min-h-11 items-center justify-center gap-2 rounded-xl border border-border bg-background/40 px-4 py-2.5 text-sm font-medium text-foreground transition-colors hover:border-primary/40 hover:bg-accent/50 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary disabled:opacity-50";
+
+export default function PlanesClient({
+  plans,
+  categories,
+  setupError,
+}: {
+  plans: Plan[];
+  categories: Category[];
+  setupError?: string;
+}) {
   const router = useRouter();
-  const [form, setForm] = useState<PlanInput>(initial);
-  const [pending, startTransition] = useTransition();
+
+  const [form, setForm] = useState<PlanInput>(createInitial);
+  const [pending, setPending] = useState(false);
   const [error, setError] = useState("");
+  const [notice, setNotice] = useState("");
   const [showForm, setShowForm] = useState(false);
-  const [advanced, setAdvanced] = useState(false);
-  const change = (key: keyof PlanInput, value: string | number) => setForm((prev) => ({...prev, [key]:value}));
-  const byDimension = (dimension:string) => categories.filter(c=>c.dimension===dimension);
-  function submit(e: React.FormEvent) {
-    e.preventDefault(); setError("");
-    startTransition(async () => {
-      const completed = { ...form };
-      for (const key of ["discipline","objective","level","audience"] as const) {
-        if (!byDimension(key).some(c => c.id === completed[key])) completed[key] = byDimension(key)[0]?.id || "";
-      }
-      const result = await createTrainingPlan(completed);
-      if (!result.success) { setError(result.error || "No se pudo guardar"); return; }
-      if (result.id) { router.push(`/trainer/rutinas/planes/${result.id}`); return; }
-      setError("La rutina se creó, pero no se pudo abrir automáticamente. Actualizá el listado."); router.refresh();
-    });
+  const [search, setSearch] = useState("");
+  const [filter, setFilter] = useState<Filter>("all");
+  const [weeksInput, setWeeksInput] = useState("4");
+
+  const byDimension = (dimension: string) =>
+    categories.filter((category) => category.dimension === dimension);
+
+  const missingCategories = dimensions.some((dimension) => byDimension(dimension).length === 0);
+  const canCreate = !setupError && !missingCategories;
+  const duration = Number(weeksInput);
+  const validDuration = Number.isInteger(duration) && duration >= 1 && duration <= 52;
+  const draftCount = plans.filter((plan) => plan.status === "draft").length;
+  const publishedCount = plans.filter((plan) => plan.status === "published").length;
+
+  const normalizedSearch = search.trim().toLocaleLowerCase("es-AR");
+  const filteredPlans = plans.filter((plan) =>
+    (filter === "all" || plan.status === filter) &&
+    (`${plan.title} ${plan.description}`.toLocaleLowerCase("es-AR").includes(normalizedSearch))
+  );
+
+  const filters = [
+    { key: "all" as const, label: "Todas", value: plans.length, icon: ClipboardList },
+    { key: "draft" as const, label: "Borradores", value: draftCount, icon: FileText },
+    { key: "published" as const, label: "Publicadas", value: publishedCount, icon: CheckCircle2 },
+  ];
+
+  function change<K extends keyof PlanInput>(key: K, value: PlanInput[K]) {
+    setForm((previous) => ({ ...previous, [key]: value }));
   }
+
+  function openCreate() {
+    if (!canCreate || pending) return;
+    setError("");
+    setNotice("");
+    setShowForm(true);
+  }
+
+  function closeCreate() {
+    if (pending) return;
+    setShowForm(false);
+    setError("");
+  }
+
+  async function submit(event: FormEvent<HTMLFormElement>) {
+    event.preventDefault();
+    if (pending || !canCreate) return;
+    setError("");
+    setNotice("");
+
+    if (!form.title.trim() || !validDuration) {
+      setError("Ingresá un nombre y una duración válida entre 1 y 52 semanas.");
+      return;
+    }
+
+    // Conserva la selección automática de categorías del formulario anterior.
+    const completed: PlanInput = {
+      ...form,
+      title: form.title.trim(),
+      description: form.description.trim(),
+      durationWeeks: duration,
+    };
+
+    for (const dimension of dimensions) {
+      const options = byDimension(dimension);
+      if (!options.some((category) => category.id === completed[dimension])) {
+        completed[dimension] = options[0]?.id || "";
+      }
+    }
+
+    setPending(true);
+    try {
+      const result = await createTrainingPlan(completed);
+
+      if (!result.success) {
+        setError(result.error || "No se pudo crear la planificación.");
+        return;
+      }
+
+      // No volver a enviar si el alta fue confirmada pero falta el ID.
+      setForm(createInitial());
+      setWeeksInput("4");
+      setShowForm(false);
+
+      if (result.id) {
+        router.push(`/trainer/rutinas/planes/${result.id}`);
+      } else {
+        setNotice("La planificación se creó, pero no pudimos abrirla automáticamente. Buscala en el listado actualizado.");
+        setFilter("all");
+        setSearch("");
+        router.refresh();
+      }
+    } catch {
+      setError("No pudimos confirmar la creación. Revisá el listado antes de volver a intentarlo.");
+    } finally {
+      setPending(false);
+    }
+  }
+
   return (
-    <main className="mx-auto max-w-6xl space-y-7 p-4 text-foreground md:p-8">
-      <header className="flex flex-wrap items-center justify-between gap-5 rounded-2xl border border-primary/20 bg-gradient-to-r from-primary/10 via-sky-500/5 to-transparent p-6 md:p-7"><div className="space-y-2"><p className="text-xs font-bold uppercase tracking-widest text-primary">PANEL ENTRENADOR · PLANIFICADOR</p><h1 className="text-3xl font-extrabold tracking-tight md:text-4xl">Planificador deportivo</h1><p className="max-w-xl text-sm leading-relaxed text-muted-foreground">Creá planes por semanas y días. Combiná fuerza, calentamiento y circuitos en una sola planificación.</p><p className="text-xs font-semibold text-primary">{plans.length} {plans.length === 1 ? "rutina disponible" : "rutinas disponibles"}</p></div><button type="button" disabled={!!setupError} onClick={() => setShowForm((v) => !v)} className="rounded-xl bg-primary px-5 py-3 text-sm font-bold text-slate-950 transition hover:bg-primary disabled:opacity-50">{showForm ? "Cancelar" : "+ Nueva planificación"}</button></header>
-      {setupError && <p role="alert" className="rounded-lg border border-amber-500 p-4 text-sm">{setupError}</p>}
-      {!setupError && (["discipline","objective","level","audience"] as const).some(key=>byDimension(key).length===0) && <p className="rounded-lg border p-4">Para crear una rutina, primero necesitás categorías básicas. <Link className="font-bold text-primary underline" href="/trainer/mis-categorias">Configurar categorías</Link> antes de crear una plantilla.</p>}
-      {showForm && !setupError && <form onSubmit={submit} className="space-y-4 rounded-2xl border border-slate-300 bg-muted/10 p-4 shadow-sm dark:border-slate-700 md:p-5">
-        <div className="border-b border-slate-300/60 pb-3 dark:border-slate-700"><p className="mb-1 text-xs font-bold uppercase tracking-widest text-primary">Nueva planificación · Paso 1 de 3</p><h2 className="text-xl font-bold">Configurá tu plan</h2><p className="mt-1 text-sm text-muted-foreground">Indicá el nombre y las semanas. Después organizás los días, ejercicios y circuitos.</p></div>
-        <div className="grid max-w-3xl gap-3 sm:grid-cols-[minmax(0,1fr)_112px]">
-          <label className="block text-sm font-semibold">Nombre de la planificación
-            <input required maxLength={150} value={form.title} onChange={(e)=>change("title",e.target.value)} className={fieldStyle} placeholder="Ej.: Fuerza para corredores" />
-          </label>
-          <label className="block text-sm font-semibold">Semanas
-            <input type="number" min={1} max={52} required value={form.durationWeeks} onChange={(e)=>change("durationWeeks",Number(e.target.value))} className={fieldStyle}/>
-          </label>
-        </div>
-        <div className="grid gap-3 sm:grid-cols-2"><details className="min-w-0 rounded-xl border border-slate-700/40 px-3 py-3">
-          <summary className="cursor-pointer text-sm font-semibold text-primary">Más opciones (opcional)</summary>
-          <label className="mt-3 block text-sm font-semibold">Descripción
-            <textarea maxLength={2000} value={form.description} onChange={(e)=>change("description",e.target.value)} className={fieldStyle} rows={3} placeholder="Objetivo, indicaciones generales..." />
-          </label>
-        </details>
-        <details open={advanced} onToggle={(e)=>setAdvanced(e.currentTarget.open)} className="min-w-0 rounded-xl border border-slate-700/40 px-3 py-3">
-          <summary className="cursor-pointer text-sm font-semibold text-primary">Clasificar rutina (opcional)</summary>
-          <p className="mt-2 text-xs text-muted-foreground">Si no elegís categorías, se utilizará la primera disponible en cada grupo.</p>
-          <div className="mt-3 grid grid-cols-1 gap-3 sm:grid-cols-2">
-            {(["discipline","objective","level","audience"] as const).map((key) => <label key={key} className="text-sm font-semibold">{({discipline:"Disciplina",objective:"Objetivo",level:"Nivel",audience:"Dirigido a"})[key]}
-              <select value={form[key]} onChange={(e)=>change(key,e.target.value)} className={fieldStyle}><option value="">Automático</option>{byDimension(key).map(c=><option key={c.id} value={c.id}>{c.label}{byDimension(key).filter(other=>other.label.trim().toLowerCase()===c.label.trim().toLowerCase()).length>1 ? ` (${c.origin})` : ""}</option>)}</select>
-            </label>)}
+    <div className="mx-auto w-full min-w-0 max-w-[1440px] space-y-5 text-foreground sm:space-y-6">
+
+      {/* Cabecera y acción principal */}
+      <header className="relative isolate overflow-hidden rounded-2xl border border-primary/20 bg-card p-5 sm:p-7">
+        <div aria-hidden="true" className="pointer-events-none absolute -right-20 -top-24 -z-10 size-72 rounded-full bg-primary/10 blur-[90px]" />
+        <div className="flex min-w-0 flex-col items-start gap-4 sm:flex-row sm:items-center sm:justify-between">
+          <div className="min-w-0">
+            <h1 className="text-2xl font-semibold tracking-tight sm:text-3xl">Planificador deportivo</h1>
+            <p className="mt-2 max-w-xl text-sm leading-relaxed text-muted-foreground">
+              Creá, organizá y reutilizá tus planificaciones de entrenamiento.
+            </p>
           </div>
-          <Link href="/trainer/mis-categorias" className="mt-3 inline-block text-xs font-semibold text-primary underline">Administrar categorías</Link>
-        </details></div>
-        {error && <p role="alert" className="text-sm text-red-500">{error}</p>}
-        <div className="flex justify-end"><button disabled={pending || (["discipline","objective","level","audience"] as const).some(key=>byDimension(key).length===0)} className="rounded-xl bg-primary px-6 py-3 text-sm font-bold text-slate-950 transition hover:bg-primary disabled:opacity-50">{pending ? "Creando..." : "Crear y continuar →"}</button></div>
-      </form>}
-      <section className="space-y-4"><div className="flex flex-wrap items-center justify-between gap-2"><div><p className="text-xs font-bold uppercase tracking-widest text-primary">Tus entrenamientos</p><h2 className="mt-1 text-xl font-bold">Rutinas creadas</h2></div><span className="rounded-full border border-primary/25 bg-primary/10 px-3 py-1 text-xs font-semibold text-primary">{plans.length} en total</span></div><div className="grid gap-4 md:grid-cols-2 lg:grid-cols-3">
-        {plans.length === 0 && <p className="col-span-full rounded-2xl border border-dashed p-8 text-center text-sm text-muted-foreground">Todavía no creaste planes. Presioná «Nueva planificación» para empezar.</p>}
-        {plans.map((p) => <article key={p.id} className="flex flex-col gap-4 rounded-2xl border border-slate-300 bg-muted/10 p-5 shadow-sm transition-colors hover:border-primary/50 dark:border-slate-700"><div className="flex flex-wrap items-center justify-between gap-2"><span className="rounded-full bg-primary/10 px-3 py-1 text-xs font-bold text-primary">{p.durationWeeks} {p.durationWeeks === 1 ? "semana" : "semanas"}</span><span className={`rounded-full px-3 py-1 text-xs font-semibold ${p.status === "draft" ? "bg-amber-500/10 text-amber-500" : "bg-emerald-500/10 text-emerald-500"}`}>{p.status === "draft" ? "Borrador" : p.status === "published" ? "Publicado" : p.status}</span></div><div className="flex-1 space-y-2"><h3 className="text-lg font-bold leading-snug">{p.title}</h3><p className="line-clamp-3 text-sm leading-relaxed text-muted-foreground">{p.description || "Agregá días y ejercicios para completar esta rutina."}</p></div><div className="flex items-center justify-between gap-3 border-t border-slate-300/60 pt-4 dark:border-slate-700"><span className="text-xs text-muted-foreground">Rutina #{p.id}</span><Link className="rounded-lg border border-primary/30 bg-primary/10 px-4 py-2 text-sm font-bold text-primary transition hover:bg-primary/20" href={"/trainer/rutinas/planes/" + p.id}>Continuar →</Link></div></article>)}
-      </div></section>
-    </main>
+          <button type="button" onClick={openCreate} disabled={!canCreate || pending} className={primaryClass + " w-full shrink-0 sm:w-auto"}>
+            <Plus aria-hidden="true" className="size-5 shrink-0" />
+            Nueva planificación
+          </button>
+        </div>
+      </header>
+
+      {setupError && (
+        <div role="alert" className="flex items-start gap-3 rounded-xl border border-amber-500/25 bg-amber-500/10 p-4 text-sm">
+          <AlertCircle aria-hidden="true" className="mt-0.5 size-5 shrink-0 text-amber-500" />
+          <span>{setupError}</span>
+        </div>
+      )}
+
+      {!setupError && missingCategories && (
+        <div role="alert" className="flex flex-col gap-3 rounded-xl border border-amber-500/25 bg-amber-500/10 p-4 sm:flex-row sm:items-center sm:justify-between">
+          <div className="flex items-start gap-2 text-sm">
+            <AlertCircle aria-hidden="true" className="mt-0.5 size-5 shrink-0 text-amber-500" />
+            <p>Para crear una planificación necesitás al menos una categoría habilitada de cada tipo.</p>
+          </div>
+          <Link href="/trainer/mis-categorias" className={secondaryClass + " shrink-0"}>
+            <Settings2 aria-hidden="true" className="size-4" />
+            Configurar categorías
+          </Link>
+        </div>
+      )}
+
+      {notice && <p role="status" className="rounded-xl border border-primary/25 bg-primary/10 p-4 text-sm">{notice}</p>}
+
+      {/* Contadores utilizables como filtros */}
+      <section aria-label="Filtrar planificaciones" className="grid grid-cols-3 gap-2 sm:gap-3">
+        {filters.map(({ key, label, value, icon: Icon }) => (
+          <button
+            key={key}
+            type="button"
+            aria-pressed={filter === key}
+            onClick={() => setFilter(key)}
+            className={`min-w-0 rounded-xl border p-3 text-left transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary sm:p-4 ${filter === key ? "border-primary/40 bg-primary/10" : "border-border bg-card hover:border-primary/30"}`}
+          >
+            <div className="flex min-w-0 items-center justify-between gap-1">
+              <span className="text-xs leading-snug text-muted-foreground sm:text-sm">{label}</span>
+              <Icon aria-hidden="true" className="hidden size-5 shrink-0 text-primary sm:block" />
+            </div>
+            <p className="mt-2 text-2xl font-semibold tabular-nums sm:text-3xl">{value}</p>
+          </button>
+        ))}
+      </section>
+
+      <section aria-labelledby="plans-heading" className="min-w-0 space-y-3">
+        <div className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
+          <div className="min-w-0">
+            <h2 id="plans-heading" className="text-lg font-semibold tracking-tight sm:text-xl">Mis planificaciones</h2>
+            <p className="mt-1 text-xs text-muted-foreground">{filteredPlans.length} {filteredPlans.length === 1 ? "resultado" : "resultados"}</p>
+          </div>
+          <div className="relative w-full sm:max-w-xs">
+            <Search aria-hidden="true" className="pointer-events-none absolute left-3.5 top-1/2 size-4 -translate-y-1/2 text-muted-foreground" />
+            <input type="search" aria-label="Buscar planificaciones" value={search} onChange={(event) => setSearch(event.target.value)} placeholder="Buscar planificación..." className={fieldClass + " pl-10"} />
+          </div>
+        </div>
+
+        {filteredPlans.length === 0 ? (
+          <div className="rounded-2xl border border-dashed border-border bg-card p-8 text-center">
+            <ClipboardList aria-hidden="true" className="mx-auto mb-3 size-9 text-primary" />
+            <h3 className="font-semibold">{setupError ? "No se pudieron cargar las planificaciones" : plans.length === 0 ? "Todavía no creaste planificaciones" : "No encontramos planificaciones"}</h3>
+            <p className="mt-2 text-sm leading-relaxed text-muted-foreground">
+              {setupError ? "Revisá la configuración del módulo." : plans.length === 0 ? "Empezá con un nombre y la cantidad de semanas." : "Probá con otro nombre o limpiá los filtros."}
+            </p>
+            {!setupError && (plans.length === 0 ? (
+              <button type="button" disabled={!canCreate || pending} onClick={openCreate} className={primaryClass + " mt-4"}>
+                <Plus aria-hidden="true" className="size-4" /> Nueva planificación
+              </button>
+            ) : (
+              <button type="button" onClick={() => { setSearch(""); setFilter("all"); }} className={secondaryClass + " mt-4"}>Limpiar filtros</button>
+            ))}
+          </div>
+        ) : (
+          <div className="grid grid-cols-1 gap-3 sm:grid-cols-2 xl:grid-cols-3">
+            {filteredPlans.map((plan) => (
+              <article key={plan.id} className="group flex min-w-0 flex-col rounded-2xl border border-border bg-card p-4 transition-colors hover:border-primary/30 sm:p-5">
+                <div className="flex items-start justify-between gap-2">
+                  <div className="flex size-11 shrink-0 items-center justify-center rounded-xl border border-primary/15 bg-primary/10 text-primary">
+                    <ClipboardList aria-hidden="true" className="size-5" strokeWidth={1.7} />
+                  </div>
+                  <span className={`rounded-md px-2.5 py-1 text-xs font-medium ${plan.status === "draft" ? "bg-amber-500/10 text-amber-500" : plan.status === "published" ? "bg-primary/10 text-primary" : "bg-muted text-muted-foreground"}`}>
+                    {plan.status === "draft" ? "Borrador" : plan.status === "published" ? "Publicada" : plan.status === "archived" ? "Archivada" : plan.status}
+                  </span>
+                </div>
+
+                <h3 className="mt-4 break-words text-lg font-semibold leading-snug tracking-tight">{plan.title}</h3>
+                <div className="mt-2 flex items-center gap-1.5 text-sm text-muted-foreground">
+                  <CalendarDays aria-hidden="true" className="size-4 shrink-0 text-primary" />
+                  {plan.durationWeeks} {plan.durationWeeks === 1 ? "semana" : "semanas"}
+                </div>
+
+                <p className="mt-3 flex-1 break-words text-sm leading-relaxed text-muted-foreground line-clamp-3">
+                  {plan.description || (plan.status === "draft" ? "Completá los días y ejercicios de tu planificación." : "Consultá los días y ejercicios del plan.")}
+                </p>
+
+                <Link
+                  href={`/trainer/rutinas/planes/${plan.id}`}
+                  className={(plan.status === "draft" ? primaryClass : secondaryClass) + " mt-5 w-full justify-between"}
+                >
+                  {plan.status === "draft" ? "Continuar edición" : "Abrir planificación"}
+                  <ArrowRight aria-hidden="true" className="size-4 shrink-0" />
+                </Link>
+              </article>
+            ))}
+          </div>
+        )}
+      </section>
+
+      {/* Crear un plan: únicamente nombre y duración en la vista inicial */}
+      <Dialog open={showForm && canCreate} onOpenChange={(next) => { if (!next) closeCreate(); }}>
+        <DialogContent className="max-h-[90dvh] w-[calc(100%-2rem)] overflow-y-auto rounded-2xl border-border bg-card p-5 text-card-foreground sm:max-w-xl sm:p-6">
+          <DialogTitle className="pr-8 text-xl tracking-tight">Nueva planificación</DialogTitle>
+          <DialogDescription>Definí el nombre y la duración. Después agregás los días y ejercicios.</DialogDescription>
+
+          <form onSubmit={submit} className="min-w-0 space-y-5">
+            <div>
+              <label htmlFor="plan-title" className="mb-2 block text-sm font-semibold">Nombre de la planificación</label>
+              <input id="plan-title" required maxLength={150} disabled={pending} value={form.title} onChange={(event) => change("title", event.target.value)} className={fieldClass} placeholder="Ej.: Fuerza inicial" />
+            </div>
+
+            <fieldset disabled={pending} className="min-w-0 space-y-2">
+              <legend className="text-sm font-semibold">Duración</legend>
+              <div className="grid grid-cols-4 gap-2">
+                {[1, 4, 8, 12].map((weeks) => (
+                  <button type="button" key={weeks} aria-pressed={weeksInput === String(weeks)} onClick={() => setWeeksInput(String(weeks))} className={`flex min-h-12 min-w-0 flex-col items-center justify-center rounded-xl border px-1 py-2 text-sm transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary ${weeksInput === String(weeks) ? "border-primary/50 bg-primary/10 font-semibold text-primary" : "border-border bg-background/50 hover:border-primary/30"}`}>
+                    <span className="text-lg font-semibold tabular-nums">{weeks}</span><span className="text-[11px]">{weeks === 1 ? "semana" : "semanas"}</span>
+                  </button>
+                ))}
+              </div>
+              <label htmlFor="plan-weeks" className="block text-xs text-muted-foreground">Cantidad de semanas (1 a 52)</label>
+              <input id="plan-weeks" type="number" inputMode="numeric" min={1} max={52} step={1} required value={weeksInput} onChange={(event) => setWeeksInput(event.target.value)} className={fieldClass} />
+            </fieldset>
+
+            <details className="min-w-0 rounded-xl border border-border bg-background/40 p-3">
+              <summary className="cursor-pointer text-sm font-medium text-primary">Más opciones (opcional)</summary>
+              <div className="mt-4 space-y-4">
+                <div>
+                  <label htmlFor="plan-description" className="mb-2 block text-sm font-medium">Descripción</label>
+                  <textarea id="plan-description" maxLength={2000} rows={3} disabled={pending} value={form.description} onChange={(event) => change("description", event.target.value)} placeholder="Objetivos e indicaciones generales..." className={fieldClass + " resize-y"} />
+                </div>
+                <div>
+                  <p className="text-sm font-medium">Clasificación</p>
+                  <p className="mt-1 text-xs leading-relaxed text-muted-foreground">Si no elegís una categoría, se usará la primera disponible en ese grupo.</p>
+                  <div className="mt-3 grid min-w-0 gap-3 sm:grid-cols-2">
+                    {dimensions.map((dimension) => {
+                      const options = byDimension(dimension);
+                      return (
+                        <label key={dimension} className="min-w-0 space-y-2 text-sm">
+                          <span className="block font-medium">{dimensionLabels[dimension]}</span>
+                          <select disabled={pending} value={form[dimension]} onChange={(event) => change(dimension, event.target.value)} className={fieldClass}>
+                            <option value="">Automático{options[0] ? ` · ${options[0].label}` : ""}</option>
+                            {options.map((category) => <option key={category.id} value={category.id}>{category.label}{options.filter((other) => other.label.trim().toLowerCase() === category.label.trim().toLowerCase()).length > 1 ? ` (${category.origin})` : ""}</option>)}
+                          </select>
+                        </label>
+                      );
+                    })}
+                  </div>
+                </div>
+                <Link href="/trainer/mis-categorias" className="inline-flex min-h-9 items-center gap-2 text-sm font-medium text-primary hover:underline">
+                  <Settings2 aria-hidden="true" className="size-4" />
+                  Administrar categorías
+                </Link>
+              </div>
+            </details>
+
+            {error && <p role="alert" className="rounded-xl border border-rose-500/25 bg-rose-500/10 p-3 text-sm text-rose-500">{error}</p>}
+
+            <div className="flex flex-col-reverse gap-2 border-t border-border pt-4 sm:flex-row sm:justify-end">
+              <button type="button" disabled={pending} onClick={closeCreate} className={secondaryClass}>Cancelar</button>
+              <button type="submit" disabled={pending || !form.title.trim() || !validDuration || !canCreate} className={primaryClass}>
+                {pending ? "Creando..." : "Crear y agregar ejercicios"}
+                <ArrowRight aria-hidden="true" className="size-4 shrink-0" />
+              </button>
+            </div>
+          </form>
+        </DialogContent>
+      </Dialog>
+    </div>
   );
 }

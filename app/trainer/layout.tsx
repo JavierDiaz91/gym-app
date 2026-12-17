@@ -47,18 +47,23 @@ export default async function TrainerLayout({
     const trainer = rows[0];
     if (trainer) trainerName = [trainer.first_name, trainer.last_name].filter(Boolean).join(" ").trim();
   }
-  const displayName = trainerName || session?.email || "Entrenador";
-  return (
-    <div className="flex flex-col md:flex-row min-h-screen bg-background text-foreground relative">
-      {/* Sidebar preparado para ocultarse en celular y ser fijo en PC */}
-      <TrainerSidebar displayName={displayName} showClasses={showClasses} enabledModules={enabledModules} />
 
-      {/* Contenido principal con límites de ancho responsivos */}
-      <main className="flex-1 w-full min-w-0 p-4 md:p-8 overflow-y-auto">
+  const displayName = trainerName || session?.email || "Entrenador";
+
+  return (
+    <div className="relative flex min-h-dvh w-full min-w-0 flex-col bg-background text-foreground md:flex-row">
+      {/* El sidebar de escritorio ocupa su propio espacio en el layout. */}
+      <TrainerSidebar
+        displayName={displayName}
+        showClasses={showClasses}
+        enabledModules={enabledModules}
+      />
+
+      {/* Un único scroll vertical permite mantener la navegación sticky. */}
+      <main className="min-w-0 w-full flex-1 px-4 py-4 sm:px-6 md:w-0 lg:px-8 lg:py-6">
         {children}
       </main>
 
-      {/* Barra flotante de cambio de tema */}
       <ThemeToggleBar />
     </div>
   );
