@@ -1,4 +1,5 @@
 import { currency, dateLabel, quoteNumber, type Quote } from "./model";
+import { quoteLogo } from "./quote-logo";
 
 // A small PDF writer using standard Type 1 fonts. Text is selectable and does
 // not require a browser, external asset fetch, custom font or added dependency.
@@ -8,6 +9,8 @@ const teal: Color = [0.01, 0.48, 0.50];
 const muted: Color = [0.33, 0.39, 0.45];
 const pale: Color = [0.92, 0.97, 0.97];
 const white: Color = [1, 1, 1];
+// Match the supplied logo background without changing the body palette.
+const header: Color = [8/255, 20/255, 32/255];
 const width = 595.28, height = 841.89, left = 44, right = 551;
 const rgb = (c: Color) => c.join(" ");
 function literal(value: string) {
@@ -46,11 +49,11 @@ export function buildQuotePdf(q: Quote): Buffer {
   const rule = (top: number) => rect(left,top,right-left,0.7,[0.86,0.89,0.91]);
   function page() {
     commands = []; pages.push(commands);
-    rect(0,0,width,95,dark); rect(0,95,width,4,teal);
-    // Original Kivra-inspired compact dumbbell wordmark, vector drawn.
-    rect(left,29,32,32,teal); rect(left+6,43,20,4,white); rect(left+5,39,4,12,white); rect(left+23,39,4,12,white);
-    text("Kivra",left+43,50,25,true,white);
-    text("Gestión deportiva y administrativa",left+43,66,10,false,white);
+    rect(0,0,width,95,header); rect(0,95,width,4,teal);
+    const logoSize=65, logoTop=15;
+    commands.push("q "+logoSize+" 0 0 "+logoSize+" "+(left-9)+" "+(height-logoTop-logoSize).toFixed(2)+" cm /KivraLogo Do Q");
+    text("Kivra",left+63,50,25,true,white);
+    text("Gestión deportiva y administrativa",left+63,66,10,false,white);
     text(code,394,41,12,true,white);
     text("Emitida: "+dateLabel(q.createdDate),394,59,10,false,white);
     text("Válida hasta: "+dateLabel(q.validUntil),394,73,10,false,white);
@@ -123,15 +126,19 @@ export function buildQuotePdf(q: Quote): Buffer {
   if(q.notes){ section("OBSERVACIONES"); paragraph(q.notes,10); }
   // Add a compact footer to every page after pagination.
   pages.forEach((p,i)=>{commands=p;rule(796);text("Kivra | kivra.com.ar",left,814,10,true,teal);text("Propuesta comercial - "+(i+1)+"/"+pages.length,386,814,9,false,muted);});
+  // ASCIIHex wraps the compressed RGB stream to keep byte offsets reliable
+  // with the existing ASCII PDF writer. One image is shared by every page.
+  const logoStream=Buffer.from(quoteLogo.rgbFlateBase64,"base64").toString("hex")+">\n";
   const objects: string[] = [
     "<< /Type /Catalog /Pages 2 0 R >>",
-    "<< /Type /Pages /Kids ["+pages.map((_,i)=>(5+i*2)+" 0 R").join(" ")+"] /Count "+pages.length+" >>",
+    "<< /Type /Pages /Kids ["+pages.map((_,i)=>(6+i*2)+" 0 R").join(" ")+"] /Count "+pages.length+" >>",
     "<< /Type /Font /Subtype /Type1 /BaseFont /Helvetica /Encoding /WinAnsiEncoding >>",
-    "<< /Type /Font /Subtype /Type1 /BaseFont /Helvetica-Bold /Encoding /WinAnsiEncoding >>"
+    "<< /Type /Font /Subtype /Type1 /BaseFont /Helvetica-Bold /Encoding /WinAnsiEncoding >>",
+    "<< /Type /XObject /Subtype /Image /Width "+quoteLogo.width+" /Height "+quoteLogo.height+" /ColorSpace /DeviceRGB /BitsPerComponent 8 /Filter [/ASCIIHexDecode /FlateDecode] /Interpolate true /Length "+Buffer.byteLength(logoStream,"ascii")+" >>\nstream\n"+logoStream+"endstream"
   ];
   pages.forEach((p,i)=>{
     const stream=p.join("\n")+"\n";
-    objects.push("<< /Type /Page /Parent 2 0 R /MediaBox [0 0 "+width+" "+height+"] /Resources << /Font << /F1 3 0 R /F2 4 0 R >> >> /Contents "+(6+i*2)+" 0 R >>");
+    objects.push("<< /Type /Page /Parent 2 0 R /MediaBox [0 0 "+width+" "+height+"] /Resources << /Font << /F1 3 0 R /F2 4 0 R >> /XObject << /KivraLogo 5 0 R >> >> /Contents "+(7+i*2)+" 0 R >>");
     objects.push("<< /Length "+Buffer.byteLength(stream,"ascii")+" >>\nstream\n"+stream+"endstream");
   });
   let output="%PDF-1.4\n";
