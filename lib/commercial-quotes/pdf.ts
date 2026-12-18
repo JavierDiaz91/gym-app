@@ -1,0 +1,115 @@
+import { currency, dateLabel, quoteNumber, type Quote } from "./model";
+
+// A small PDF writer using standard Type 1 fonts. Text is selectable and does
+// not require a browser, external asset fetch, custom font or added dependency.
+type Color = [number, number, number];
+const dark: Color = [0.04, 0.12, 0.18];
+const teal: Color = [0.01, 0.48, 0.50];
+const muted: Color = [0.33, 0.39, 0.45];
+const pale: Color = [0.92, 0.97, 0.97];
+const white: Color = [1, 1, 1];
+const width = 595.28, height = 841.89, left = 44, right = 551;
+const rgb = (c: Color) => c.join(" ");
+function literal(value: string) {
+  // WinAnsi handles Spanish accents; normalize punctuation and unsupported
+  // scripts safely. Octal escaping prevents PDF operator injection.
+  const s = value.replace(/\u00a0|\u202f/g, " ").replace(/[‘’]/g, "'").replace(/[“”]/g, '"').replace(/[–—]/g, "-").replace(/…/g, "...").replace(/←|→/g, "-").normalize("NFC");
+  return "(" + [...s].map(ch => {
+    const n = ch.codePointAt(0)!;
+    if (n < 32 || n > 255 || (n >= 127 && n < 160)) return "?";
+    if (n === 40 || n === 41 || n === 92 || n >= 128) return "\\" + n.toString(8).padStart(3,"0");
+    return ch;
+  }).join("") + ")";
+}
+function lines(value: string, max: number): string[] {
+  const result: string[] = [];
+  for (const paragraph of value.split(/\r?\n/)) {
+    let current = "";
+    for (const word of paragraph.trim().split(/\s+/)) {
+      const parts = word.match(new RegExp(".{1," + max + "}", "gu")) ?? [];
+      for (const part of parts) {
+        if (current && current.length + part.length + 1 > max) { result.push(current); current = ""; }
+        current += (current ? " " : "") + part;
+      }
+    }
+    if (current) result.push(current);
+  }
+  return result.length ? result : [""];
+}
+export function buildQuotePdf(q: Quote): Buffer {
+  const pages: string[][] = [];
+  let commands: string[] = [];
+  let y = 0;
+  const code = quoteNumber(q.id,q.createdDate);
+  const text = (value: string, x: number, top: number, size = 10, bold = false, color = dark) => commands.push("BT " + rgb(color) + " rg /" + (bold ? "F2" : "F1") + " " + size + " Tf 1 0 0 1 " + x + " " + (height-top).toFixed(2) + " Tm " + literal(value) + " Tj ET");
+  const rect = (x: number, top: number, w: number, h: number, color: Color) => commands.push(rgb(color) + " rg " + [x,height-top-h,w,h].map(n=>n.toFixed(2)).join(" ") + " re f");
+  const rule = (top: number) => rect(left,top,right-left,0.7,[0.86,0.89,0.91]);
+  function page() {
+    commands = []; pages.push(commands);
+    rect(0,0,width,95,dark); rect(0,95,width,4,teal);
+    // Original Kivra-inspired compact dumbbell wordmark, vector drawn.
+    rect(left,29,32,32,teal); rect(left+6,43,20,4,white); rect(left+5,39,4,12,white); rect(left+23,39,4,12,white);
+    text("Kivra",left+43,50,25,true,white);
+    text("Gestión deportiva y administrativa",left+43,66,10,false,white);
+    text(code,394,41,12,true,white);
+    text("Emitida: "+dateLabel(q.createdDate),394,59,10,false,white);
+    text("Válida hasta: "+dateLabel(q.validUntil),394,73,10,false,white);
+    y = 122;
+  }
+  function room(h: number) { if (y+h>778) page(); }
+  function paragraph(value: string, size=10, color=dark, bold=false) {
+    const max = Math.floor((right-left)/(size*0.61));
+    for (const line of lines(value,max)) { room(size+5); text(line,left,y+size,size,bold,color); y+=size+5; }
+  }
+  function section(label: string) { room(35); y+=8; rule(y); y+=10; paragraph(label,11,teal,true); }
+  function pair(label: string, value: string) { room(24); text(label,left,y+11,10,false,muted); text(value,322,y+11,11,true); y+=20; }
+  page();
+  paragraph("Propuesta comercial",22,dark,true);
+  paragraph(q.customer,15,dark,true);
+  if(q.contact || q.city) paragraph([q.contact,q.city].filter(Boolean).join(" | "),10,muted);
+  if(q.email || q.phone) paragraph([q.email,q.phone].filter(Boolean).join(" | "),10,muted);
+  section("PLAN Y SERVICIOS");
+  paragraph(q.planName,14,dark,true);
+  paragraph("Alumnos: "+(q.members===null?"A definir":q.members)+"   |   Entrenadores: "+(q.trainers===null?"A definir":q.trainers),11);
+  for (const module of q.moduleNames) paragraph("- "+module,10);
+  section("INVERSIÓN");
+  pair("Abono mensual de lista",currency(q.monthlyUsd,"USD"));
+  if (q.discount) pair("Descuento mensual",q.discount+"%");
+  pair("Abono mensual final",currency(q.monthlyNetUsd,"USD"));
+  pair("Equivalente mensual",currency(q.monthlyArs,"ARS"));
+  pair("Implementación (pago único)",currency(q.setupUsd,"USD"));
+  pair("Equivalente implementacion",currency(q.setupArs,"ARS"));
+  room(82);
+  rect(left,y,right-left,66,pale);
+  text("PRIMER PAGO ESTIMADO",left+12,y+18,10,true,teal);
+  text(currency(q.monthlyArs+q.setupArs,"ARS"),left+12,y+44,22,true,dark);
+  text(currency(q.monthlyNetUsd+q.setupUsd,"USD"),350,y+43,14,true,teal);
+  y+=77;
+  paragraph("Tipo de cambio: "+currency(q.exchange.sale,"ARS")+" por USD | "+dateLabel(q.exchange.date)+" | BNA billete vendedor ("+(q.exchange.source==="bna"?"consulta automática":"carga manual")+")",10,muted);
+  paragraph("Fuente: www.bna.com.ar/Personas",9,muted);
+  section("CONDICIONES COMERCIALES");
+  paragraph("Precio expresado en USD. Equivalentes en ARS informativos, calculados con la cotización indicada. Para cada liquidación mensual se propone tomar el dólar billete vendedor BNA publicado al emitirla (última cotización disponible si no hay publicación del día). La liquidación mantendrá su importe en pesos durante su vigencia. Esta propuesta no es una factura ni activa el servicio.",10);
+  paragraph("El servicio comprende acceso a Kivra, actualizaciones e infraestructura. Las comisiones del proveedor de pagos por cobros a alumnos son independientes del abono de Kivra.",10);
+  if(q.notes){ section("OBSERVACIONES"); paragraph(q.notes,10); }
+  // Add a compact footer to every page after pagination.
+  pages.forEach((p,i)=>{commands=p;rule(796);text("Kivra | kivra.com.ar",left,814,10,true,teal);text("Propuesta comercial - "+(i+1)+"/"+pages.length,386,814,9,false,muted);});
+  const objects: string[] = [
+    "<< /Type /Catalog /Pages 2 0 R >>",
+    "<< /Type /Pages /Kids ["+pages.map((_,i)=>(5+i*2)+" 0 R").join(" ")+"] /Count "+pages.length+" >>",
+    "<< /Type /Font /Subtype /Type1 /BaseFont /Helvetica /Encoding /WinAnsiEncoding >>",
+    "<< /Type /Font /Subtype /Type1 /BaseFont /Helvetica-Bold /Encoding /WinAnsiEncoding >>"
+  ];
+  pages.forEach((p,i)=>{
+    const stream=p.join("\n")+"\n";
+    objects.push("<< /Type /Page /Parent 2 0 R /MediaBox [0 0 "+width+" "+height+"] /Resources << /Font << /F1 3 0 R /F2 4 0 R >> >> /Contents "+(6+i*2)+" 0 R >>");
+    objects.push("<< /Length "+Buffer.byteLength(stream,"ascii")+" >>\nstream\n"+stream+"endstream");
+  });
+  let output="%PDF-1.4\n";
+  const offsets=[0];
+  objects.forEach((obj,i)=>{offsets.push(Buffer.byteLength(output,"ascii"));output+=(i+1)+" 0 obj\n"+obj+"\nendobj\n";});
+  const xref=Buffer.byteLength(output,"ascii");
+  output+="xref\n0 "+offsets.length+"\n0000000000 65535 f \n";
+  for(const offset of offsets.slice(1))output+=String(offset).padStart(10,"0")+" 00000 n \n";
+  output+="trailer\n<< /Size "+offsets.length+" /Root 1 0 R >>\nstartxref\n"+xref+"\n%%EOF\n";
+  return Buffer.from(output,"ascii");
+}
