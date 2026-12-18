@@ -354,6 +354,30 @@ export function ContactForm() {
         </div>
       )}
 
+      {/* Privacidad */}
+      <div className="flex items-start justify-center gap-2 text-center text-xs leading-relaxed text-slate-400">
+
+        <ShieldCheck
+          aria-hidden="true"
+          className="mt-0.5 size-4 shrink-0 text-[#00d5d0]"
+        />
+
+        <p>
+          Usamos tus datos para responder tu consulta. Los campos marcados con * son necesarios para enviarla. No incluyas información médica, contraseñas ni otros datos sensibles.
+          Conocé nuestra{" "}
+
+          <Link
+            href="/privacidad"
+            target="_blank"
+            rel="noopener noreferrer"
+            className="text-[#00d5d0] hover:underline"
+          >
+            Política de privacidad
+          </Link>.
+        </p>
+
+      </div>
+
       {/* Botón de envío */}
       <button
         type="submit"
@@ -383,29 +407,6 @@ export function ContactForm() {
 
       </button>
 
-      {/* Privacidad */}
-      <div className="flex items-start justify-center gap-2 text-center text-xs leading-relaxed text-slate-400">
-
-        <ShieldCheck
-          aria-hidden="true"
-          className="mt-0.5 size-4 shrink-0 text-[#00d5d0]"
-        />
-
-        <p>
-          Tus datos serán utilizados para responder tu consulta.
-          Conocé nuestra{" "}
-
-          <Link
-            href="/privacidad"
-            target="_blank"
-            rel="noopener noreferrer"
-            className="text-[#00d5d0] hover:underline"
-          >
-            Política de privacidad
-          </Link>.
-        </p>
-
-      </div>
 
     </form>
   )

@@ -1,7 +1,7 @@
 import React from "react"
 import type { Metadata, Viewport } from "next"
 import { Inter, Oswald } from "next/font/google"
-import { Analytics } from "@vercel/analytics/next"
+import { PublicAnalytics } from "@/components/analytics/public-analytics"
 import { Toaster } from "sonner"
 import { ThemeProvider } from "@/components/theme-provider"
 import ThemeToggleBar from "@/components/ui/ThemeToggleBar"
@@ -105,7 +105,7 @@ export default function RootLayout({
             closeButton
           />
 
-          <Analytics />
+          <PublicAnalytics />
         </ThemeProvider>
       </body>
     </html>

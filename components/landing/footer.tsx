@@ -9,6 +9,7 @@ import {
   ArrowUpRight,
 } from "lucide-react"
 
+import { legalLinks, legalPreviewEnabled } from "@/lib/legal-preview"
 import { CertificationBadge } from "./certification-badge"
 
 const platformLinks = [
@@ -270,21 +271,14 @@ export function Footer() {
 
           </div>
 
-          {/* Privacidad */}
-          <div className="flex min-w-0 flex-col gap-1.5 text-xs">
-
-            <Link
-              href="/privacidad"
-              className="w-fit text-slate-400 transition-colors hover:text-[#00d5d0]"
-            >
-              Política de privacidad
-            </Link>
-
-            <span className="text-slate-500">
-              Tecnología para conectar tu negocio.
-            </span>
-
-          </div>
+          {/* Información legal: los borradores están limitados a preview y desarrollo. */}
+          <nav aria-label="Información legal" className="flex min-w-0 flex-col gap-1.5 text-xs">
+            <p className="font-semibold uppercase tracking-wider text-white">Legal</p>
+            {(legalPreviewEnabled() ? legalLinks : legalLinks.slice(0, 1)).map(link => (
+              <Link key={link.href} href={link.href} className="w-fit text-slate-400 transition-colors hover:text-[#00d5d0]">{link.label}</Link>
+            ))}
+            {legalPreviewEnabled() && <p className="text-amber-300">Documentos en revisión</p>}
+          </nav>
 
           {/* Certificación Mercado Pago */}
           <div className="flex min-w-0 justify-start lg:justify-end">

@@ -1,4 +1,7 @@
 import type { Metadata } from "next"
+import { LegalDraft } from "@/components/legal/legal-draft"
+import { document } from "@/lib/legal/privacy-draft"
+import { legalPreviewEnabled } from "@/lib/legal-preview"
 import Link from "next/link"
 import { ArrowLeft, ShieldCheck } from "lucide-react"
 
@@ -51,6 +54,7 @@ const sections = [
 ]
 
 export default function PrivacyPage() {
+  if (legalPreviewEnabled()) return <LegalDraft document={document} />
   return (
     <main className="min-h-screen bg-[#071320] text-slate-300">
       <div className="mx-auto max-w-4xl px-6 py-12 sm:px-8 lg:py-20">
