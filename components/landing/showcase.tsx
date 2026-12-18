@@ -44,7 +44,7 @@ const profiles: Profile[] = [
     label: "Administrador",
     category: "GESTIÓN INTELIGENTE",
     icon: LayoutDashboard,
-    title: "El control de tu gimnasio, en tus manos.",
+    title: "El control de tu negocio, en tus manos.",
     description:
       "Administrá tu negocio, conocé tus ingresos y simplificá las tareas de todos los días.",
     features: [
@@ -92,7 +92,7 @@ const profiles: Profile[] = [
     label: "Alumno",
     category: "EXPERIENCIA DEL ALUMNO",
     icon: Smartphone,
-    title: "Tu gimnasio, siempre con vos.",
+    title: "Tu entrenamiento, siempre con vos.",
     description:
       "Accedé a tus entrenamientos, membresías y actividades desde cualquier dispositivo.",
     features: [
@@ -144,15 +144,14 @@ export function Showcase({ images }: ShowcaseProps) {
             Una plataforma.{" "}
 
             <span className="bg-gradient-to-r from-sky-400 to-[#00d5d0] bg-clip-text text-transparent">
-              Todo tu gimnasio conectado.
+              Tu equipo conectado.
             </span>
 
           </h2>
 
           <p className="mx-auto mt-3 max-w-xl text-sm leading-relaxed text-slate-400 sm:text-base">
 
-            Un espacio para cada integrante de tu gimnasio.
-            Todo conectado en un mismo lugar.
+            Cada persona tiene su propio acceso, con las herramientas que necesita.
 
           </p>
 
@@ -277,14 +276,14 @@ export function Showcase({ images }: ShowcaseProps) {
             </div>
 
             {/* Captura del producto */}
-            <div className="relative min-w-0">
+            <div className={`relative min-w-0 ${profile.id === "member" ? "mx-auto w-full max-w-sm" : ""}`}>
 
               <ProductPreview
                 src={image}
                 title={profile.label}
                 description={profile.title}
-                variant="desktop"
-                aspectRatio="landscape"
+                variant={profile.id === "member" ? "mobile" : "desktop"}
+                aspectRatio="natural"
                 showHeader={true}
                 showCaption={false}
                 className="rounded-xl shadow-none"

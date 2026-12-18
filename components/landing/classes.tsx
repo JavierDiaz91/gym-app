@@ -28,7 +28,7 @@ const principles = [
     icon: SlidersHorizontal,
     title: "Una plataforma que se adapta a vos",
     description:
-      "Módulos configurables según las necesidades de tu gimnasio.",
+      "Módulos configurables según las necesidades de tu organización.",
   },
   {
     icon: MonitorSmartphone,
@@ -46,7 +46,7 @@ const principles = [
     icon: TrendingUp,
     title: "Preparado para crecer",
     description:
-      "Una plataforma que acompaña la evolución de tu gimnasio y tu equipo.",
+      "Una plataforma que acompaña la evolución de tu negocio y tu equipo.",
   },
 ]
 
@@ -84,7 +84,7 @@ export function Classes() {
 
           <p className="mx-auto mt-3 max-w-2xl text-sm leading-relaxed text-slate-400 sm:text-base">
             Tecnología y flexibilidad en una plataforma
-            que se adapta a tu gimnasio.
+            que se adapta a tu forma de trabajar.
           </p>
 
         </div>
@@ -131,7 +131,7 @@ export function Classes() {
           <div className="min-w-0">
 
             <h3 className="text-lg font-semibold tracking-tight text-white sm:text-xl">
-              Vos enfocate en tu gimnasio.
+              Vos enfocate en tus alumnos.
             </h3>
 
             <p className="mt-1 text-sm font-medium text-[#00d5d0]">

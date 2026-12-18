@@ -2,6 +2,7 @@ import type { Metadata } from "next"
 
 import { Header } from "@/components/landing/header"
 import { Hero } from "@/components/landing/hero"
+import { Solutions } from "@/components/landing/solutions"
 import { Services } from "@/components/landing/services"
 import { Showcase } from "@/components/landing/showcase"
 import { Classes } from "@/components/landing/classes"
@@ -51,7 +52,7 @@ export const metadata: Metadata = {
         url: SITE_OG_IMAGE,
         width: 1200,
         height: 630,
-        alt: "Kivra - Tu gimnasio. Todo conectado.",
+        alt: "Kivra - Tu negocio. Todo conectado.",
         type: "image/png",
       },
     ],
@@ -84,6 +85,7 @@ export default async function Home() {
   <main className="min-h-screen overflow-x-clip">
     <Header />
     <Hero images={images} />
+    <Solutions />
     <Services images={images} />
     <Showcase images={images} />
     <Classes />

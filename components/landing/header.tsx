@@ -24,10 +24,10 @@ import {
 } from "@/components/ui/sheet"
 
 const navLinks = [
-  { href: "#producto", label: "Producto" },
-  { href: "#modulos", label: "Módulos" },
-  { href: "#perfiles", label: "Para cada rol" },
-  { href: "#planes", label: "Planes" },
+  { href: "#soluciones", label: "Soluciones" },
+  { href: "#modulos", label: "Plataforma" },
+  { href: "#perfiles", label: "Experiencia" },
+  { href: "#planes", label: "Propuestas" },
   { href: "#contacto", label: "Contacto" },
 ]
 
@@ -78,7 +78,7 @@ function Brand({
               : "hidden sm:block lg:hidden xl:block"
           }`}
         >
-          Gestión inteligente de gimnasios
+          Gestión y entrenamiento
         </span>
 
       </div>
@@ -107,7 +107,7 @@ export function Header() {
           {/* Navegación de escritorio */}
           <nav
             aria-label="Navegación principal"
-            className="hidden items-center gap-5 lg:flex xl:gap-7"
+            className="hidden items-center gap-5 lg:flex xl:gap-5"
           >
 
             {navLinks.map((link) => (
@@ -226,7 +226,7 @@ export function Header() {
 
                   <p className="mt-5 text-sm font-medium text-slate-300">
 
-                    Tu gimnasio.
+                    Tu negocio.
 
                     <span className="ml-1 text-[#00d5d0]">
                       Todo conectado.

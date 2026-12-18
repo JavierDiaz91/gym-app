@@ -10,7 +10,7 @@ import { ContactForm } from "./contact-form"
 const benefits = [
   "Demostración personalizada del sistema",
   "Conocé los módulos y funcionalidades",
-  "Una solución adaptada a tu gimnasio",
+  "Una propuesta según tu forma de trabajo",
   "Sin compromiso de contratación",
 ]
 
@@ -58,14 +58,14 @@ export function CTA() {
                 </div>
 
                 <p className="text-[11px] font-semibold uppercase tracking-[0.14em] text-[#00d5d0]">
-                  Hablemos de tu gimnasio
+                  Hablemos de tu proyecto
                 </p>
 
               </div>
 
               <h2 className="text-3xl font-semibold leading-tight tracking-[-0.045em] sm:text-4xl lg:text-[2.75rem]">
 
-                El futuro de tu gimnasio
+                El próximo paso de tu negocio
 
                 <span className="block bg-gradient-to-r from-sky-400 to-[#00d5d0] bg-clip-text text-transparent">
                   empieza acá.
@@ -152,7 +152,7 @@ export function CTA() {
 
                 <p className="mt-2 text-sm leading-relaxed text-slate-400">
                   Completá tus datos y nos pondremos en
-                  contacto con vos para conocer tu gimnasio.
+                  contacto con vos para conocer tu actividad.
                 </p>
 
               </div>
