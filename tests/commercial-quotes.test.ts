@@ -43,4 +43,7 @@ test("fits a standard nine-module proposal in a single A4 page",()=>{
   assert.match(pdf,/\/Count 1 >>/);
   assert.match(pdf,/PRECIO EN USD/);
   assert.match(pdf,/EQUIVALENTE EN ARS/);
+  assert.match(pdf,/\/Subtype \/Image \/Width 192 \/Height 192/);
+  assert.match(pdf,/\/KivraLogo 5 0 R/);
+  assert.match(pdf,/\/KivraLogo Do/);
 });
