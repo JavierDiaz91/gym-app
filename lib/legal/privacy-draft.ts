@@ -7,7 +7,7 @@ export const document: LegalDocument = {
     {
       "title": "Responsable y alcance",
       "paragraphs": [
-        "Kivra es la denominación comercial del servicio. La identidad y el domicilio legal del titular deben confirmarse antes de publicar esta política. En sus propios tratamientos comerciales y administrativos, el titular de Kivra actúa como responsable; cuando procesa datos de alumnos siguiendo instrucciones del gimnasio, actúa como prestador de servicios de tratamiento, según el acuerdo aplicable."
+        "Kivra es la denominación comercial del servicio prestado por el titular identificado en esta página. En los tratamientos propios de la actividad comercial y administrativa, el titular actúa como responsable; cuando procesa datos de alumnos siguiendo instrucciones de un gimnasio, actúa como prestador de servicios de tratamiento, según las finalidades y el acuerdo aplicable."
       ]
     },
     {
@@ -21,7 +21,7 @@ export const document: LegalDocument = {
     {
       "title": "Finalidades y fundamento",
       "paragraphs": [
-        "Gestionar consultas y demostraciones, administrar la contratación y facturación de Kivra, prestar funciones habilitadas por el gimnasio, autenticar usuarios, registrar operaciones y prevenir abusos. La habilitación de cada tratamiento se evaluará según el consentimiento informado cuando proceda, la necesidad contractual y las obligaciones de ley. El envío de una consulta no autoriza comunicaciones promocionales ajenas a ella."
+        "Gestionar consultas y demostraciones, preparar propuestas comerciales y administrar los acuerdos previos y la facturación de Kivra, prestar funciones habilitadas por el gimnasio, autenticar usuarios, registrar operaciones y prevenir abusos. La habilitación de cada tratamiento se evaluará según el consentimiento informado cuando proceda, la necesidad contractual y las obligaciones de ley. El envío de una consulta no autoriza comunicaciones promocionales ajenas a ella."
       ]
     },
     {

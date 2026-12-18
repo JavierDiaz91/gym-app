@@ -1,6 +1,7 @@
 import Link from "next/link"
 import { ArrowLeft, FileText, AlertCircle } from "lucide-react"
 import { legalLinks } from "@/lib/legal-preview"
+import { legalIdentity, legalDocumentVersion, legalDocumentUpdatedAt } from "@/lib/legal/identity"
 
 export interface LegalDocument {
   title: string
@@ -25,8 +26,17 @@ export function LegalDraft({ document }: { document: LegalDocument }) {
           <p className="mt-4 max-w-3xl leading-7 text-slate-400">{document.introduction}</p>
           <div role="note" className="mt-5 flex items-start gap-3 rounded-xl border border-amber-400/25 bg-amber-400/5 p-4 text-sm leading-relaxed text-amber-200">
             <AlertCircle aria-hidden="true" className="mt-0.5 size-5 shrink-0" />
-            <div><strong>Borrador para revisión · versión 0.1 · 18/12/2026</strong><p className="mt-1">No vigente. Pendiente de confirmar identidad, condiciones comerciales y revisión legal. Este texto no constituye un contrato ni una declaración de cumplimiento.</p></div>
+            <div><strong>Borrador para revisión · versión {legalDocumentVersion} · {legalDocumentUpdatedAt}</strong><p className="mt-1">No vigente. La modalidad de contratación inicial está definida. Pendiente de cargar la identificación legal en el entorno autorizado, establecer las condiciones específicas de los planes y recibir aprobación para publicación. Este texto no constituye un contrato ni una declaración de cumplimiento.</p></div>
           </div>
+          <section aria-label="Identificación del titular" className="mt-5 rounded-xl border border-white/10 bg-[#0b1927] p-4 sm:p-5">
+            <h2 className="mb-3 text-sm font-semibold text-white">Titular del servicio</h2>
+            <dl className="grid gap-3 text-sm sm:grid-cols-2">
+              <div><dt className="text-slate-400">Nombre y apellido</dt><dd className="mt-1 text-white">{legalIdentity.owner ?? "Por configurar"}</dd></div>
+              <div><dt className="text-slate-400">CUIT</dt><dd className="mt-1 text-white">{legalIdentity.taxId ?? "Por configurar"}</dd></div>
+              <div><dt className="text-slate-400">Domicilio declarado</dt><dd className="mt-1 text-white">{legalIdentity.address ?? "Por configurar"}</dd><dd className="mt-1 text-xs text-slate-400">{legalIdentity.locality ?? "Localidad por confirmar"}, {legalIdentity.province ?? "provincia por confirmar"}, {legalIdentity.country}</dd></div>
+              <div><dt className="text-slate-400">Correo de contacto</dt><dd className="mt-1 break-all"><a className="text-[#00d5d0] hover:underline" href={`mailto:${legalIdentity.contactEmail}`}>{legalIdentity.contactEmail}</a></dd></div>
+            </dl>
+          </section>
         </header>
         <nav aria-label="Documentos legales" className="my-6 flex flex-wrap gap-2">
           {legalLinks.map(link => (
@@ -49,7 +59,7 @@ export function LegalDraft({ document }: { document: LegalDocument }) {
         </div>
         <section className="mt-10 rounded-xl border border-[#00d5d0]/20 bg-[#00d5d0]/5 p-5">
           <h2 className="text-lg font-semibold text-white">Consultas</h2>
-          <p className="mt-2 text-sm leading-relaxed text-slate-400">Canal actual de contacto de Kivra: <a className="font-semibold text-[#00d5d0] hover:underline" href="mailto:kivrasaas@gmail.com">kivrasaas@gmail.com</a>. Para información sobre derechos de datos personales, consultá a la <a href="https://www.argentina.gob.ar/aaip" className="text-[#00d5d0] hover:underline">AAIP</a>.</p>
+          <p className="mt-2 text-sm leading-relaxed text-slate-400">Canal actual de contacto de Kivra: <a className="font-semibold text-[#00d5d0] hover:underline" href={`mailto:${legalIdentity.contactEmail}`}>{legalIdentity.contactEmail}</a>. Para información sobre derechos de datos personales, consultá a la <a href="https://www.argentina.gob.ar/aaip" className="text-[#00d5d0] hover:underline">AAIP</a>.</p>
         </section>
         <footer className="mt-8 border-t border-white/10 pt-5 text-sm text-slate-500">Kivra · Documento en revisión, no vigente.</footer>
       </div>

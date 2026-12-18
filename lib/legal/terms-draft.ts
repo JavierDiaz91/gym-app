@@ -7,7 +7,7 @@ export const document: LegalDocument = {
     {
       "title": "Identificación y contratación",
       "paragraphs": [
-        "El titular del servicio, domicilio y datos fiscales se confirmarán antes de publicar. El acuerdo comercial deberá indicar el cliente, los módulos contratados, precio, moneda, impuestos, cantidad de usuarios habilitados, vigencia, forma de pago y alcance de la implementación. Solicitar una demostración no constituye contratación."
+        "El titular del servicio Kivra es la persona física identificada en esta página. La contratación inicial se realiza mediante una propuesta comercial individual y un acuerdo previo entre el titular del servicio y el cliente. El acuerdo deberá identificar al cliente, los módulos contratados, precio, moneda, impuestos, usuarios habilitados, vigencia, forma de pago y alcance de implementación. Solicitar una demostración o completar el formulario no constituye contratación, ni genera un cargo. El pago posterior de facturas a través de la plataforma no reemplaza el acuerdo previo."
       ]
     },
     {

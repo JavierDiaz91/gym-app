@@ -7,7 +7,7 @@ export const document: LegalDocument = {
     {
       "title": "Partes y objeto",
       "paragraphs": [
-        "Se identificará al titular legal de Kivra como prestador y al cliente como responsable, en la medida en que determine las finalidades del tratamiento. El acuerdo cubrirá los módulos contratados, duración, naturaleza del tratamiento, categorías de datos y personas afectadas. Los tratamientos propios de Kivra se distinguirán de los realizados por cuenta del cliente."
+        "El titular identificado en esta página actúa como prestador de Kivra. El cliente deberá identificarse en el acuerdo individual y actuará como responsable, en la medida en que determine las finalidades del tratamiento. El acuerdo cubrirá los módulos contratados, duración, naturaleza del tratamiento, categorías de datos y personas afectadas. Los tratamientos propios de Kivra se distinguirán de los realizados por cuenta del cliente."
       ]
     },
     {
@@ -49,7 +49,7 @@ export const document: LegalDocument = {
     {
       "title": "Validación y firma",
       "paragraphs": [
-        "Este acuerdo se formalizará con la identificación de ambas partes, anexos de seguridad y subprestadores, fecha, versión y mecanismo de aceptación o firma. No sustituye las cláusulas modelo de transferencia internacional ni acredita su cumplimiento."
+        "Este acuerdo se formalizará con los datos completos del cliente y del prestador, anexos de seguridad y subprestadores, fecha, versión y mecanismo de aceptación o firma. No sustituye las cláusulas modelo de transferencia internacional ni acredita su cumplimiento."
       ]
     }
   ]
