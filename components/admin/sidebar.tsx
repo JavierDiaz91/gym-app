@@ -22,6 +22,7 @@ import {
   UsersRound,
   Boxes,
   Receipt,
+  FileText,
   Activity,
   Settings2,
   Globe2,
@@ -46,6 +47,7 @@ const navItems = [
   // Gestión global SaaS de Kivra.
   { href: "/admin/gimnasios", label: "Gimnasios", icon: Building2, roles: ["superadmin"] },
   { href: "/admin/clientes", label: "Clientes / Administradores", icon: UsersRound, roles: ["superadmin"] },
+  { href: "/admin/cotizaciones", label: "Cotizaciones", icon: FileText, roles: ["superadmin"] },
   { href: "/admin/planes-saas", label: "Planes SaaS", icon: Boxes, roles: ["superadmin"] },
   { href: "/admin/modulos", label: "Módulos", icon: Settings2, roles: ["superadmin"] },
   { href: "/admin/facturacion", label: "Facturación", icon: Receipt, roles: ["superadmin"] },
@@ -197,3 +199,4 @@ export function AdminSidebar({ userRole = "admin", userEmail = "", gymName, show
     </header>
   </>;
 }
+
