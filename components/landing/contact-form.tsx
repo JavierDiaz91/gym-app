@@ -183,14 +183,14 @@ export function ContactForm() {
             htmlFor="contact-gym"
             className={labelClass}
           >
-            Nombre del gimnasio *
+            Nombre comercial o profesional *
           </label>
 
           <input
             id="contact-gym"
             type="text"
             autoComplete="organization"
-            placeholder="Tu gimnasio, estudio o nombre profesional"
+            placeholder="Tu negocio o nombre profesional"
             required
             minLength={2}
             maxLength={120}

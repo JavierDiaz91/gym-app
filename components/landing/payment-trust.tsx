@@ -1,177 +1,82 @@
-
 import Image from "next/image"
+import Link from "next/link"
+import { ArrowRight, CheckCircle2, CreditCard, ExternalLink, Link2, Smartphone, Wallet, ShieldCheck } from "lucide-react"
 
-import {
-  ShieldCheck,
-  RefreshCw,
-  ExternalLink,
-  Wallet,
-} from "lucide-react"
+const steps = [
+  { icon: Link2, title: "Vinculá tu cuenta", detail: "Conectá la cuenta de Mercado Pago de tu gimnasio desde Kivra." },
+  { icon: Smartphone, title: "El alumno paga", detail: "Desde su portal, elige pagar su membresía y continúa en Mercado Pago." },
+  { icon: CheckCircle2, title: "Kivra registra el cobro", detail: "Cuando Mercado Pago confirma la aprobación, Kivra actualiza el pago y la membresía." },
+]
 
-const benefits = [
-  {
-    icon: ShieldCheck,
-    title: "Pagos seguros",
-    description:
-      "Procesamiento de pagos mediante Mercado Pago Checkout Pro.",
-  },
-  {
-    icon: RefreshCw,
-    title: "Gestión automática",
-    description:
-      "Actualización de pagos y membresías tras la confirmación del cobro.",
-  },
-  {
-    icon: Wallet,
-    title: "Cobros conectados",
-    description:
-      "Vinculá la cuenta de Mercado Pago de tu gimnasio y gestioná tus cobros.",
-  },
+const methods = [
+  { icon: Wallet, label: "Dinero en cuenta", detail: "Saldo disponible en Mercado Pago." },
+  { icon: CreditCard, label: "Tarjeta de débito", detail: "Tarjetas habilitadas por Mercado Pago." },
+  { icon: CreditCard, label: "Tarjeta de crédito", detail: "Medios y condiciones disponibles en el checkout." },
 ]
 
 export function PaymentTrust() {
-  const certificate =
-    "/certificates/mercadopago-checkout-pro.pdf"
-
   return (
-    <section
-      aria-labelledby="payment-trust-title"
-      className="relative isolate overflow-hidden border-t border-white/[0.06] bg-[#071320] py-9 text-white sm:py-12 lg:py-14"
-    >
-
-      <div
-        aria-hidden="true"
-        className="pointer-events-none absolute inset-0 -z-10 overflow-hidden"
-      >
-        <div className="absolute -left-32 top-0 size-80 rounded-full bg-sky-500/[0.06] blur-[120px]" />
-
-        <div className="absolute -right-32 bottom-0 size-80 rounded-full bg-[#00d5d0]/[0.06] blur-[120px]" />
-      </div>
-
+    <section id="cobros" aria-labelledby="payment-trust-title" className="scroll-mt-24 border-y border-white/[0.06] bg-[#081925] py-10 text-white sm:py-12 lg:py-16">
       <div className="mx-auto max-w-[1440px] px-4 sm:px-6 lg:px-10">
-
-        {/* Encabezado */}
-        <div className="mx-auto mb-6 max-w-3xl text-center sm:mb-8">
-
-          <p className="text-[11px] font-semibold uppercase tracking-[0.16em] text-[#00d5d0]">
-            Seguridad y confianza
-          </p>
-
-          <h2
-            id="payment-trust-title"
-            className="mt-2.5 text-3xl font-semibold leading-tight tracking-[-0.045em] sm:text-4xl lg:text-[2.75rem]"
-          >
-
-            Simplificá tus cobros.{" "}
-
-            <span className="bg-gradient-to-r from-sky-400 to-[#00d5d0] bg-clip-text text-transparent">
-              Conectá tus pagos.
-            </span>
-
-          </h2>
-
-          <p className="mx-auto mt-3 max-w-2xl text-sm leading-relaxed text-slate-400 sm:text-base">
-            Gestioná los pagos de tu gimnasio con la
-            integración de Mercado Pago Checkout Pro.
-          </p>
-
-        </div>
-
-        {/* Beneficios */}
-        <div className="grid grid-cols-1 items-stretch gap-3 sm:gap-4 md:grid-cols-3">
-
-          {benefits.map(({ icon: Icon, title, description }) => (
-            <article
-              key={title}
-              className="flex min-w-0 items-start gap-3 rounded-xl border border-white/[0.08] bg-[#0b1927] p-4 transition-colors hover:border-[#00d5d0]/25 sm:p-5"
-            >
-
-              <div className="flex size-11 shrink-0 items-center justify-center rounded-xl border border-[#00d5d0]/15 bg-[#00d5d0]/10">
-
-                <Icon
-                  aria-hidden="true"
-                  className="size-5 text-[#00d5d0]"
-                  strokeWidth={1.7}
-                />
-
-              </div>
-
-              <div className="min-w-0">
-
-                <h3 className="text-base font-semibold tracking-tight text-white">
-                  {title}
-                </h3>
-
-                <p className="mt-1.5 text-sm leading-relaxed text-slate-400">
-                  {description}
-                </p>
-
-              </div>
-
-            </article>
-          ))}
-
-        </div>
-
-        {/* Certificación profesional */}
-        <div className="relative mt-4 overflow-hidden rounded-2xl border border-[#00d5d0]/20 bg-gradient-to-br from-[#0d2430] to-[#091522] p-4 sm:p-5 lg:p-6">
-
-          <div className="flex min-w-0 flex-col items-center gap-4 text-center md:flex-row md:text-left lg:gap-6">
-
-            {/* Insignia oficial */}
-            <div className="flex shrink-0 items-center justify-center rounded-xl border border-white/[0.08] bg-[#071320]/70 p-3">
-
-              <Image
-                src="/certificates/mercadopago-checkout-pro-badge.svg"
-                alt="Insignia oficial Mercado Pago Checkout Pro"
-                width={276}
-                height={200}
-                unoptimized
-                className="h-auto w-24 object-contain sm:w-28"
-              />
-
-            </div>
-
-            {/* Información profesional */}
-            <div className="min-w-0 flex-1">
-
-              <p className="text-[10px] font-semibold uppercase tracking-[0.14em] text-[#00d5d0] sm:text-xs">
-                Certificación profesional
+        <div className="overflow-hidden rounded-2xl border border-[#00d5d0]/25 bg-gradient-to-br from-[#102a36] via-[#0b1c2a] to-[#091522]">
+          <div className="grid items-start gap-8 p-5 sm:p-8 lg:grid-cols-[0.85fr_1.15fr] lg:gap-12 lg:p-10">
+            <div>
+              <p className="mb-3 inline-flex items-center gap-2 rounded-full border border-[#00d5d0]/25 bg-[#00d5d0]/5 px-3 py-1.5 text-xs font-medium text-[#00d5d0]">
+                <ShieldCheck aria-hidden="true" className="size-4" /> Integración con Mercado Pago Checkout Pro
               </p>
-
-              <h3 className="mt-1.5 text-xl font-semibold tracking-tight text-white sm:text-2xl">
-                Mercado Pago · Checkout Pro
-              </h3>
-
-              <p className="mt-2 max-w-xl text-sm leading-relaxed text-slate-400">
-                Integración desarrollada por un profesional
-                certificado en Mercado Pago Checkout Pro.
+              <h2 id="payment-trust-title" className="text-3xl font-semibold leading-tight tracking-[-0.045em] sm:text-4xl lg:text-5xl">
+                Simplificá tus cobros. <span className="block text-[#00d5d0]">Recibí pagos online.</span>
+              </h2>
+              <p className="mt-4 max-w-xl text-sm leading-relaxed text-slate-300 sm:text-base">
+                Tus alumnos pueden abonar su membresía desde Kivra. El pago se procesa en el entorno de Mercado Pago y se acredita en la cuenta vinculada, según sus condiciones de acreditación.
               </p>
-
+              <Link href="#contacto" className="mt-6 inline-flex min-h-11 items-center gap-2 rounded-xl bg-[#00d5d0] px-5 py-3 text-sm font-semibold text-[#071320] hover:bg-[#2ae8e2]">
+                Conocé cómo cobrar con Kivra <ArrowRight aria-hidden="true" className="size-4" />
+              </Link>
             </div>
-
-            {/* Certificado original */}
-            <a
-              href={certificate}
-              target="_blank"
-              rel="noopener noreferrer"
-              aria-label="Ver certificación profesional de Mercado Pago Checkout Pro en una nueva pestaña"
-              className="inline-flex min-h-11 w-full shrink-0 items-center justify-center gap-2 rounded-xl border border-[#00d5d0]/25 bg-[#00d5d0]/10 px-5 text-sm font-semibold text-[#00d5d0] transition-colors hover:bg-[#00d5d0]/20 sm:w-auto"
-            >
-
-              Ver certificación
-
-              <ExternalLink
-                aria-hidden="true"
-                className="size-4 shrink-0"
-              />
-
-            </a>
-
+            <div className="min-w-0">
+              <h3 className="mb-4 text-lg font-semibold">¿Cómo funciona?</h3>
+              <ol className="divide-y divide-white/10 rounded-xl border border-white/10 bg-[#071320]/60">
+                {steps.map(({ icon: Icon, title, detail }, index) => (
+                  <li key={title} className="flex items-start gap-4 p-4 sm:p-5">
+                    <div className="flex size-11 shrink-0 items-center justify-center rounded-lg bg-[#00d5d0]/10 text-[#00d5d0]">
+                      <Icon aria-hidden="true" className="size-5" />
+                    </div>
+                    <div>
+                      <p className="text-sm font-semibold text-white">{index + 1}. {title}</p>
+                      <p className="mt-1 text-sm leading-relaxed text-slate-400">{detail}</p>
+                    </div>
+                  </li>
+                ))}
+              </ol>
+            </div>
           </div>
-
+          <div className="border-t border-white/10 bg-[#081522]/60 px-5 py-6 sm:px-8 lg:px-10">
+            <h3 className="mb-4 text-lg font-semibold">Medios de pago para tus alumnos</h3>
+            <div className="grid gap-3 sm:grid-cols-3">
+              {methods.map(({ icon: Icon, label, detail }) => (
+                <div key={label} className="flex items-start gap-3 rounded-xl border border-white/10 bg-[#0b1927] p-4">
+                  <Icon aria-hidden="true" className="mt-0.5 size-5 shrink-0 text-[#00d5d0]" />
+                  <div>
+                    <p className="font-semibold text-white">{label}</p>
+                    <p className="mt-1 text-sm text-slate-400">{detail}</p>
+                  </div>
+                </div>
+              ))}
+            </div>
+            <p className="mt-3 text-xs leading-relaxed text-slate-400">Los medios disponibles, comisiones, cuotas y plazos de acreditación dependen de Mercado Pago y de las condiciones de cada cuenta.</p>
+          </div>
+          <div className="flex flex-col items-start gap-4 border-t border-white/10 px-5 py-5 sm:px-8 md:flex-row md:items-center lg:px-10">
+            <Image src="/certificates/mercadopago-checkout-pro-badge.svg" alt="Insignia Mercado Pago Checkout Pro" width={276} height={200} unoptimized className="h-auto w-24 shrink-0 object-contain" />
+            <div className="min-w-0 flex-1">
+              <h3 className="font-semibold">Integración con certificación profesional</h3>
+              <p className="mt-1 text-sm text-slate-400">Desarrollada por un profesional certificado en Mercado Pago Checkout Pro.</p>
+            </div>
+            <a href="/certificates/mercadopago-checkout-pro.pdf" target="_blank" rel="noopener noreferrer" className="inline-flex min-h-11 items-center justify-center gap-2 rounded-xl border border-[#00d5d0]/25 px-4 py-2 text-sm font-semibold text-[#00d5d0] hover:bg-[#00d5d0]/10">
+              Ver certificación <ExternalLink aria-hidden="true" className="size-4" />
+            </a>
+          </div>
         </div>
-
       </div>
     </section>
   )

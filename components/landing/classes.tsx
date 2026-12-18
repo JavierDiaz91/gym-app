@@ -6,10 +6,8 @@ import {
   MonitorSmartphone,
   Cloud,
   TrendingUp,
-  ArrowRight,
 } from "lucide-react"
 
-import Link from "next/link"
 
 const principles = [
   {
@@ -54,7 +52,7 @@ export function Classes() {
   return (
     <section
       id="diferenciales"
-      className="relative isolate scroll-mt-20 overflow-hidden border-t border-white/[0.06] bg-[#071320] py-9 text-white sm:py-12 lg:py-14"
+      className="relative isolate scroll-mt-20 overflow-hidden border-t border-white/[0.06] bg-[#071320] py-9 text-white sm:py-12 lg:py-12"
     >
       <div
         aria-hidden="true"
@@ -83,8 +81,7 @@ export function Classes() {
           </h2>
 
           <p className="mx-auto mt-3 max-w-2xl text-sm leading-relaxed text-slate-400 sm:text-base">
-            Tecnología y flexibilidad en una plataforma
-            que se adapta a tu forma de trabajar.
+            Accesos diferenciados, gestión online y módulos configurables.
           </p>
 
         </div>
@@ -125,35 +122,6 @@ export function Classes() {
 
         </div>
 
-        {/* Cierre comercial compacto */}
-        <div className="mt-4 flex flex-col items-start gap-4 rounded-2xl border border-[#00d5d0]/15 bg-gradient-to-br from-[#0d2430] to-[#0b1927] p-4 sm:p-5 lg:flex-row lg:items-center lg:justify-between">
-
-          <div className="min-w-0">
-
-            <h3 className="text-lg font-semibold tracking-tight text-white sm:text-xl">
-              Vos enfocate en tus alumnos.
-            </h3>
-
-            <p className="mt-1 text-sm font-medium text-[#00d5d0]">
-              Kivra conecta tu gestión.
-            </p>
-
-          </div>
-
-          <Link
-            href="#contacto"
-            className="inline-flex min-h-11 w-full shrink-0 items-center justify-center gap-2 rounded-xl border border-[#00d5d0]/25 bg-[#00d5d0]/10 px-5 text-sm font-semibold text-[#00d5d0] transition-colors hover:bg-[#00d5d0]/20 sm:w-auto"
-          >
-            Conocé más
-
-            <ArrowRight
-              aria-hidden="true"
-              className="size-4 shrink-0"
-            />
-
-          </Link>
-
-        </div>
 
       </div>
     </section>

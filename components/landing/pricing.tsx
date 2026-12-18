@@ -9,7 +9,7 @@ const criteria = [
 
 export function Pricing() {
   return (
-    <section id="planes" className="scroll-mt-24 border-t border-white/[0.06] bg-[#081522] py-12 text-white sm:py-16 lg:py-20">
+    <section id="planes" className="scroll-mt-24 border-t border-white/[0.06] bg-[#081522] py-10 text-white sm:py-12 lg:py-16">
       <div className="mx-auto max-w-[1440px] px-4 sm:px-6 lg:px-10">
         <div className="grid items-start gap-8 lg:grid-cols-[0.9fr_1.1fr] lg:gap-16">
           <div>

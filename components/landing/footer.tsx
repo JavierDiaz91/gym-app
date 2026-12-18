@@ -25,6 +25,10 @@ const platformLinks = [
     href: "#perfiles",
   },
   {
+    label: "Cobros online",
+    href: "#cobros",
+  },
+  {
     label: "Diferenciales",
     href: "#diferenciales",
   },
@@ -34,6 +38,10 @@ const commercialLinks = [
   {
     label: "Propuestas comerciales",
     href: "#planes",
+  },
+  {
+    label: "Preguntas frecuentes",
+    href: "#preguntas",
   },
   {
     label: "Iniciar sesión",

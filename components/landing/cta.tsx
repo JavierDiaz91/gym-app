@@ -9,7 +9,7 @@ import { ContactForm } from "./contact-form"
 
 const benefits = [
   "Demostración personalizada del sistema",
-  "Conocé los módulos y funcionalidades",
+  "Conocé los módulos según tu actividad",
   "Una propuesta según tu forma de trabajo",
   "Sin compromiso de contratación",
 ]
@@ -65,10 +65,10 @@ export function CTA() {
 
               <h2 className="text-3xl font-semibold leading-tight tracking-[-0.045em] sm:text-4xl lg:text-[2.75rem]">
 
-                El próximo paso de tu negocio
+                Hagamos crecer tu negocio
 
                 <span className="block bg-gradient-to-r from-sky-400 to-[#00d5d0] bg-clip-text text-transparent">
-                  empieza acá.
+                  con Kivra.
                 </span>
 
               </h2>

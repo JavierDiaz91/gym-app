@@ -8,6 +8,7 @@ import { Showcase } from "@/components/landing/showcase"
 import { Classes } from "@/components/landing/classes"
 import { Pricing } from "@/components/landing/pricing"
 import { PaymentTrust } from "@/components/landing/payment-trust"
+import { FAQ } from "@/components/landing/faq"
 import { CTA } from "@/components/landing/cta"
 import { Footer } from "@/components/landing/footer"
 
@@ -88,9 +89,10 @@ export default async function Home() {
     <Solutions />
     <Services images={images} />
     <Showcase images={images} />
-    <Classes />
     <PaymentTrust />
+    <Classes />
     <Pricing />
+    <FAQ />
     <CTA />
     <Footer />
   </main>

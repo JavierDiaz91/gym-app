@@ -26,9 +26,9 @@ import {
 const navLinks = [
   { href: "#soluciones", label: "Soluciones" },
   { href: "#modulos", label: "Plataforma" },
-  { href: "#perfiles", label: "Experiencia" },
+  { href: "#cobros", label: "Cobros" },
   { href: "#planes", label: "Propuestas" },
-  { href: "#contacto", label: "Contacto" },
+  { href: "#preguntas", label: "Preguntas" },
 ]
 
 interface BrandProps {
@@ -107,7 +107,7 @@ export function Header() {
           {/* Navegación de escritorio */}
           <nav
             aria-label="Navegación principal"
-            className="hidden items-center gap-5 lg:flex xl:gap-5"
+            className="hidden items-center gap-4 lg:flex xl:gap-6"
           >
 
             {navLinks.map((link) => (
@@ -134,7 +134,7 @@ export function Header() {
 
             <Button
               variant="ghost"
-              className="min-h-10 rounded-xl px-3 text-sm font-medium text-slate-300 transition-colors hover:bg-white/[0.06] hover:text-white"
+              className="min-h-10 rounded-lg px-3 text-sm font-medium text-slate-300 transition-colors hover:bg-white/[0.06] hover:text-white"
               asChild
             >
 
