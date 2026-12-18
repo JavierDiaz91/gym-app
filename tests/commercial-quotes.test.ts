@@ -34,3 +34,13 @@ test("creates a downloadable PDF and prevents transitions after expiration",()=>
   const long=buildQuotePdf({...q,moduleNames:Array.from({length:40},(_,i)=>"Módulo "+i+" de entrenamiento y gestión")}).toString("ascii");
   assert.match(long,/\/Count [2-9]/);
 });
+
+test("fits a standard nine-module proposal in a single A4 page",()=>{
+  const q={...validateQuote({...raw,monthlyUsd:70,setupUsd:100,discount:0,notes:""},[],modules,exchange),
+    createdDate:today,validUntil:addDays(today,15),id:1,status:"draft" as const,
+    moduleNames:["Inicio","Miembros","Membresías","Pagos y cobros","Entrenadores","Planificación y ejercicios","Configuración","Mi suscripción Kivra","Mi perfil"]};
+  const pdf=buildQuotePdf(q).toString("ascii");
+  assert.match(pdf,/\/Count 1 >>/);
+  assert.match(pdf,/PRECIO EN USD/);
+  assert.match(pdf,/EQUIVALENTE EN ARS/);
+});
