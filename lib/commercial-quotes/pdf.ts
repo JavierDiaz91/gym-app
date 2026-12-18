@@ -121,8 +121,22 @@ export function buildQuotePdf(q: Quote): Buffer {
   paragraph("Tipo de cambio: "+currency(q.exchange.sale,"ARS")+" por USD | "+dateLabel(q.exchange.date)+" | BNA billete vendedor ("+(q.exchange.source==="bna"?"consulta automática":"carga manual")+")",10,muted);
   paragraph("Fuente: www.bna.com.ar/Personas",9,muted);
   section("CONDICIONES COMERCIALES");
-  paragraph("Precio expresado en USD. Equivalentes en ARS informativos, calculados con la cotización indicada. Para cada liquidación mensual se propone tomar el dólar billete vendedor BNA publicado al emitirla (última cotización disponible si no hay publicación del día). La liquidación mantendrá su importe en pesos durante su vigencia. Esta propuesta no es una factura ni activa el servicio.",10);
-  paragraph("El servicio comprende acceso a Kivra, actualizaciones e infraestructura. Las comisiones del proveedor de pagos por cobros a alumnos son independientes del abono de Kivra.",10);
+  const conditions = [
+    "Pago en pesos al dólar billete vendedor del Banco Nación al emitir cada liquidación (último valor publicado). Los equivalentes en ARS de esta propuesta son estimativos.",
+    "Cada liquidación conserva su importe en pesos durante su vigencia.",
+    "El abono incluye acceso a Kivra, alojamiento y actualizaciones. La implementación, si corresponde, se abona por única vez.",
+    "Las comisiones de Mercado Pago por cobros a alumnos no están incluidas.",
+    "Contratación del servicio mediante acuerdo comercial previo."
+  ];
+  for (const condition of conditions) {
+    const wrapped=lines(condition,Math.floor((right-left-12)/(10*0.61)));
+    room(wrapped.length*15);
+    text("-",left,y+10,10,true,teal);
+    for (const line of wrapped) {
+      text(line,left+12,y+10,10);
+      y+=15;
+    }
+  }
   if(q.notes){ section("OBSERVACIONES"); paragraph(q.notes,10); }
   // Add a compact footer to every page after pagination.
   pages.forEach((p,i)=>{commands=p;rule(796);text("Kivra | kivra.com.ar",left,814,10,true,teal);text("Propuesta comercial - "+(i+1)+"/"+pages.length,386,814,9,false,muted);});
