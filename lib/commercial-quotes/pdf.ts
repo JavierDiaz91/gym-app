@@ -62,7 +62,30 @@ export function buildQuotePdf(q: Quote): Buffer {
     for (const line of lines(value,max)) { room(size+5); text(line,left,y+size,size,bold,color); y+=size+5; }
   }
   function section(label: string) { room(35); y+=8; rule(y); y+=10; paragraph(label,11,teal,true); }
-  function pair(label: string, value: string) { room(24); text(label,left,y+11,10,false,muted); text(value,322,y+11,11,true); y+=20; }
+  // Keep ordinary proposals on one page without shrinking the body text.
+  // Wrap each module independently so long names cannot overlap the next column.
+  function moduleGrid(names: string[]) {
+    const columnWidth = (right-left-20)/2;
+    const max = Math.floor((columnWidth-12)/(10*0.61));
+    for (let i=0;i<names.length;i+=2) {
+      const cells = names.slice(i,i+2).map(name=>lines(name,max));
+      const rowHeight = Math.max(...cells.map(cell=>cell.length))*14+3;
+      room(rowHeight);
+      cells.forEach((cell,col)=>{
+        const x=left+col*(columnWidth+20);
+        text("-",x,y+10,10,true,teal);
+        cell.forEach((line,index)=>text(line,x+12,y+10+index*14,10));
+      });
+      y+=rowHeight;
+    }
+  }
+  function priceRow(label: string, usd: number, ars: number) {
+    room(25);
+    text(label,left+8,y+15,10,false,dark);
+    text(currency(usd,"USD"),276,y+15,11,true);
+    text(currency(ars,"ARS"),407,y+15,11,true);
+    y+=24;
+  }
   page();
   paragraph("Propuesta comercial",22,dark,true);
   paragraph(q.customer,15,dark,true);
@@ -71,20 +94,27 @@ export function buildQuotePdf(q: Quote): Buffer {
   section("PLAN Y SERVICIOS");
   paragraph(q.planName,14,dark,true);
   paragraph("Alumnos: "+(q.members===null?"A definir":q.members)+"   |   Entrenadores: "+(q.trainers===null?"A definir":q.trainers),11);
-  for (const module of q.moduleNames) paragraph("- "+module,10);
+  moduleGrid(q.moduleNames);
   section("INVERSIÓN");
-  pair("Abono mensual de lista",currency(q.monthlyUsd,"USD"));
-  if (q.discount) pair("Descuento mensual",q.discount+"%");
-  pair("Abono mensual final",currency(q.monthlyNetUsd,"USD"));
-  pair("Equivalente mensual",currency(q.monthlyArs,"ARS"));
-  pair("Implementación (pago único)",currency(q.setupUsd,"USD"));
-  pair("Equivalente implementacion",currency(q.setupArs,"ARS"));
+  if (q.discount) {
+    paragraph("Abono de lista: "+currency(q.monthlyUsd,"USD")+" | Descuento mensual: "+q.discount+"%",10,muted);
+  }
+  room(72);
+  rect(left,y,right-left,20,pale);
+  text("CONCEPTO",left+8,y+13,9,true,teal);
+  text("PRECIO EN USD",276,y+13,9,true,teal);
+  text("EQUIVALENTE EN ARS",407,y+13,9,true,teal);
+  y+=20;
+  priceRow("Abono mensual",q.monthlyNetUsd,q.monthlyArs);
+  rule(y);
+  priceRow("Implementación (pago único)",q.setupUsd,q.setupArs);
+  y+=8;
   room(82);
-  rect(left,y,right-left,66,pale);
+  rect(left,y,right-left,60,pale);
   text("PRIMER PAGO ESTIMADO",left+12,y+18,10,true,teal);
   text(currency(q.monthlyArs+q.setupArs,"ARS"),left+12,y+44,22,true,dark);
   text(currency(q.monthlyNetUsd+q.setupUsd,"USD"),350,y+43,14,true,teal);
-  y+=77;
+  y+=70;
   paragraph("Tipo de cambio: "+currency(q.exchange.sale,"ARS")+" por USD | "+dateLabel(q.exchange.date)+" | BNA billete vendedor ("+(q.exchange.source==="bna"?"consulta automática":"carga manual")+")",10,muted);
   paragraph("Fuente: www.bna.com.ar/Personas",9,muted);
   section("CONDICIONES COMERCIALES");
