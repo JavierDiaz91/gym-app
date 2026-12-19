@@ -7,9 +7,6 @@ import {
   ShieldCheck,
   Smartphone,
   Cloud,
-  LayoutDashboard,
-  Users,
-  Dumbbell,
 } from "lucide-react"
 
 import { Button } from "@/components/ui/button"
@@ -25,24 +22,6 @@ const benefits = [
   { icon: Cloud, label: "100% web" },
   { icon: Smartphone, label: "Multidispositivo" },
   { icon: ShieldCheck, label: "Accesos por rol" },
-]
-
-const ecosystem = [
-  {
-    icon: LayoutDashboard,
-    title: "Administradores",
-    description: "Controlá tu negocio",
-  },
-  {
-    icon: Dumbbell,
-    title: "Entrenadores",
-    description: "Potenciá cada entrenamiento",
-  },
-  {
-    icon: Users,
-    title: "Alumnos",
-    description: "Una experiencia conectada",
-  },
 ]
 
 export function Hero({ images }: HeroProps) {
@@ -77,14 +56,14 @@ export function Hero({ images }: HeroProps) {
               />
 
               <span className="min-w-0 text-[10px] font-semibold uppercase tracking-[0.12em] text-cyan-300 sm:text-xs">
-                Gestión inteligente de gimnasios
+                Software para gestión y entrenamiento
               </span>
 
             </div>
 
             <h1 className="text-[clamp(2.25rem,4.2vw,4.5rem)] font-semibold leading-[1.06] tracking-[-0.055em]">
 
-              Tu gimnasio.
+              Tu negocio.
 
               <span className="block bg-gradient-to-r from-sky-400 via-cyan-300 to-[#00d5d0] bg-clip-text text-transparent">
                 Todo conectado.
@@ -94,14 +73,13 @@ export function Hero({ images }: HeroProps) {
 
             <p className="mx-auto mt-4 max-w-xl text-base leading-relaxed text-slate-300 sm:text-lg lg:mx-0">
 
-              Gestioná tu negocio, potenciá a tus entrenadores
-              y transformá la experiencia de tus alumnos.
+              Gestioná alumnos, cobros, entrenamientos y clases desde una sola plataforma.
 
             </p>
 
             <p className="mt-2 text-sm leading-relaxed text-slate-400">
 
-              Toda tu operación en una única plataforma.
+              Para gimnasios, entrenadores y centros de entrenamiento.
 
             </p>
 
@@ -129,8 +107,8 @@ export function Hero({ images }: HeroProps) {
                 className="h-12 w-full rounded-xl border-white/15 bg-white/[0.035] px-5 text-white hover:bg-white/10 hover:text-white sm:w-auto"
                 asChild
               >
-                <Link href="#modulos">
-                  Explorar Kivra
+                <Link href="#soluciones">
+                  Encontrá tu solución
 
                   <ArrowDown
                     aria-hidden="true"
@@ -174,8 +152,8 @@ export function Hero({ images }: HeroProps) {
 
               <ProductPreview
                 src={images.dashboard}
-                title="Dashboard Premium"
-                description="Toda la gestión de tu gimnasio en un mismo lugar."
+                title="Panel de gestión"
+                description="Gestioná tu operación con información centralizada."
                 variant="desktop"
                 aspectRatio="natural"
                 priority
@@ -188,40 +166,6 @@ export function Hero({ images }: HeroProps) {
 
         </div>
 
-        {/* Ecosistema Kivra */}
-        <div className="mt-6 grid grid-cols-1 gap-2.5 sm:grid-cols-3 sm:gap-3 lg:mt-8">
-
-          {ecosystem.map(({ icon: Icon, title, description }) => (
-            <div
-              key={title}
-              className="flex min-w-0 items-center gap-3 rounded-xl border border-white/[0.08] bg-white/[0.025] p-3 transition-colors hover:border-[#00d5d0]/25 hover:bg-[#00d5d0]/5 sm:p-4"
-            >
-
-              <div className="flex size-10 shrink-0 items-center justify-center rounded-lg border border-[#00d5d0]/15 bg-[#00d5d0]/10">
-
-                <Icon
-                  aria-hidden="true"
-                  className="size-5 text-[#00d5d0]"
-                />
-
-              </div>
-
-              <div className="min-w-0">
-
-                <h2 className="text-sm font-semibold text-white">
-                  {title}
-                </h2>
-
-                <p className="mt-0.5 text-xs leading-relaxed text-slate-400 sm:text-sm">
-                  {description}
-                </p>
-
-              </div>
-
-            </div>
-          ))}
-
-        </div>
 
       </div>
 
