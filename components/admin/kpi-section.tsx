@@ -1,4 +1,5 @@
-import { Users, CreditCard, UserCheck, DollarSign } from "lucide-react";
+import { Users, CreditCard, UserCheck, DollarSign, ArrowUpRight } from "lucide-react";
+import Link from "next/link";
 
 interface KpiStats {
   totalMembers: number;
@@ -57,11 +58,8 @@ export function KpiSection({ stats, enabledModules }: { stats: KpiStats; enabled
     <div className={`grid ${columns} gap-3 sm:gap-4`}>
       {kpis.map((kpi) => {
         const Icon = kpi.icon;
-        return (
-          <div
-            key={kpi.module}
-            className={`relative min-w-0 overflow-hidden rounded-2xl border bg-card p-4 sm:p-4 text-card-foreground shadow-sm transition-colors duration-200 ${kpi.hoverBorder}`}
-          >
+        const body = (<>
+
             <div aria-hidden="true" className={`pointer-events-none absolute inset-0 bg-gradient-to-bl ${kpi.glow} to-transparent`} />
 
             <div className="relative flex items-start justify-between gap-2">
@@ -78,11 +76,14 @@ export function KpiSection({ stats, enabledModules }: { stats: KpiStats; enabled
                 {kpi.value}
               </div>
               <p className="text-xs text-muted-foreground mt-1">
-                {kpi.subtitle}
+                {kpi.subtitle}{kpi.module === "attendance" && <span className="ml-1 inline-flex items-center gap-1 font-medium text-primary">· Ver historial <ArrowUpRight className="size-3" aria-hidden="true"/></span>}
               </p>
             </div>
-          </div>
-        );
+          </>);
+        const cardClass = `relative min-w-0 overflow-hidden rounded-2xl border bg-card p-4 sm:p-4 text-card-foreground shadow-sm transition-colors duration-200 ${kpi.hoverBorder}`;
+        return kpi.module === "attendance" ? (
+          <Link key={kpi.module} href="/admin/asistencias#historial" className={cardClass + " block focus-visible:outline-2 focus-visible:outline-primary"} aria-label="Ver historial de asistencias de hoy">{body}</Link>
+        ) : <div key={kpi.module} className={cardClass}>{body}</div>;
       })}
     </div>
   );

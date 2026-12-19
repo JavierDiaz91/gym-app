@@ -3550,8 +3550,8 @@ export async function registerAttendanceAction(
   memberIdentifier: string
 ) {
   try {
-    const session = await getSession();
-    const gymId = session?.gymId;
+    const session = await requireGymAdminSession();
+    const gymId = session.gymId;
 
     if (!gymId) {
       return {
@@ -3560,12 +3560,12 @@ export async function registerAttendanceAction(
       };
     }
 
-    let cleanInput = memberIdentifier?.trim();
+    let cleanInput = typeof memberIdentifier === "string" ? memberIdentifier.trim() : "";
 
 if (!cleanInput) {
   return {
     success: false,
-    error: "Ingresá un ID, email, nombre o credencial QR del socio",
+    error: "Seleccioná un socio o escaneá su credencial QR",
   };
 }
 
@@ -3590,44 +3590,17 @@ if (cleanInput.startsWith("KIVRA:")) {
   cleanInput = String(credential.memberId);
 }
 
-const isNumber = /^\d+$/.test(cleanInput);
-const searchTerm = `%${cleanInput.toLowerCase()}%`;
-
-    // 1. Buscar al socio dentro del gimnasio.
-    // No registrar asistencia directamente en esta función.
-    if (!session || session.gymId == null) throw new Error("No autorizado");
+    // La búsqueda no registra ingresos. Sólo se aceptan IDs explícitos o QR válidos.
+    if (!/^[1-9]\d*$/.test(cleanInput) || !Number.isSafeInteger(Number(cleanInput))) {
+      return { success: false, error: "Buscá y seleccioná al socio antes de registrar su ingreso." };
+    }
     await requireModuleAccess(session, "attendance");
-    const members = isNumber
-      ? await sql`
-          SELECT
-            m.id,
-            m.first_name,
-            m.last_name
-          FROM members m
-          WHERE m.gym_id = ${gymId}
-            AND m.id = ${Number(cleanInput)}
-          LIMIT 1
-        `
-      : await sql`
-          SELECT
-            m.id,
-            m.first_name,
-            m.last_name
-          FROM members m
-          LEFT JOIN users u ON u.id = m.user_id
-          WHERE m.gym_id = ${gymId}
-            AND (
-              LOWER(m.email) = LOWER(${cleanInput})
-              OR LOWER(u.email) = LOWER(${cleanInput})
-              OR LOWER(m.first_name) LIKE ${searchTerm}
-              OR LOWER(m.last_name) LIKE ${searchTerm}
-              OR LOWER(
-                m.first_name || ' ' || m.last_name
-              ) LIKE ${searchTerm}
-            )
-          ORDER BY m.id DESC
-          LIMIT 1
-        `;
+    const members = await sql`
+      SELECT m.id, m.first_name, m.last_name
+      FROM members m
+      WHERE m.gym_id = ${gymId} AND m.id = ${Number(cleanInput)}
+      LIMIT 1
+    `;
 
     if (members.length === 0) {
       return {
@@ -3680,6 +3653,7 @@ expiration: response.member?.endDate
 
     if (accessGranted) {
       revalidatePath("/admin/asistencias");
+      revalidatePath("/admin");
     }
 
     return result;

@@ -2,6 +2,9 @@
 
 import { useRef, useState, useTransition } from "react";
 import { registerAttendanceAction } from "@/app/actions";
+import { searchAttendanceMembers } from "./actions";
+import { AttendanceHistoryPanel } from "./AttendanceHistoryPanel";
+import type { AttendanceMember } from "@/lib/attendance-management";
 import { QrScanner } from "@/components/admin/qr-scanner";
 import { parseMemberQr } from "@/lib/member-qr";
 import {
@@ -37,18 +40,27 @@ export default function AsistenciasPage() {
   const [errorMsg, setErrorMsg] = useState("");
   const [scannerOpen, setScannerOpen] = useState(false);
   const [isPending, startTransition] = useTransition();
+  const [searching, setSearching] = useState(false);
+  const [matches, setMatches] = useState<AttendanceMember[]>([]);
+  const [searched, setSearched] = useState(false);
+  const [truncated, setTruncated] = useState(false);
+  const [historyRevision, setHistoryRevision] = useState(0);
+  const searchRef = useRef(false);
 
   const processingRef = useRef(false);
 
   const processAttendance = (value: string) => {
     const cleanValue = value.trim();
 
-    if (!cleanValue || processingRef.current) return;
+    if (!cleanValue || processingRef.current || searchRef.current) return;
 
     processingRef.current = true;
     setErrorMsg("");
     setResult(null);
     setScannerOpen(false);
+    setMatches([]);
+    setSearched(false);
+    setTruncated(false);
 
     startTransition(async () => {
       try {
@@ -68,6 +80,7 @@ export default function AsistenciasPage() {
           });
 
           setIdentifier("");
+          if ("accessGranted" in res && res.accessGranted === true) setHistoryRevision(value => value + 1);
         } else {
           setErrorMsg(
             "error" in res
@@ -85,9 +98,34 @@ export default function AsistenciasPage() {
     });
   };
 
-  const handleSubmit = (e: React.FormEvent) => {
+  const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
-    processAttendance(identifier);
+    if (processingRef.current || searchRef.current || scannerOpen || !identifier.trim()) return;
+    // Keep support for pasted QR credentials and keyboard-style QR readers.
+    if (identifier.trim().startsWith("KIVRA:")) {
+      handleQrScan(identifier.trim());
+      return;
+    }
+    searchRef.current = true;
+    setSearching(true);
+    setErrorMsg("");
+    setMatches([]);
+    setResult(null);
+    setSearched(false);
+    setTruncated(false);
+    try {
+      const response = await searchAttendanceMembers(identifier);
+      if (response.success) {
+        setMatches(response.members);
+        setTruncated(response.truncated);
+        setSearched(true);
+      } else setErrorMsg(response.error);
+    } catch {
+      setErrorMsg("No se pudo buscar socios. Intentá nuevamente.");
+    } finally {
+      setSearching(false);
+      searchRef.current = false;
+    }
   };
 
   const handleQrScan = (value: string) => {
@@ -107,7 +145,7 @@ export default function AsistenciasPage() {
   };
 
   return (
-    <div className="mx-auto max-w-5xl space-y-5 sm:space-y-6">
+    <div className="mx-auto max-w-6xl space-y-5 sm:space-y-6">
       <header className="rounded-2xl border bg-card p-5 sm:p-7">
         <p className="mb-2 text-xs font-semibold tracking-widest text-primary">
           GESTIÓN DEL GIMNASIO
@@ -137,7 +175,7 @@ export default function AsistenciasPage() {
         <CardContent className="space-y-5 px-4 sm:px-6">
           <form onSubmit={handleSubmit} className="space-y-2">
             <label htmlFor="attendance-identifier" className="text-sm font-medium">
-              Identificación del socio
+              Buscar socio
             </label>
             <div className="flex flex-col gap-3 sm:flex-row">
               <div className="relative min-w-0 flex-1">
@@ -145,29 +183,56 @@ export default function AsistenciasPage() {
                 <Input
                   id="attendance-identifier"
                   type="text"
-                  placeholder="ID, email o nombre del socio"
+                  placeholder="Nombre, DNI, email, ID o código QR"
                   value={identifier}
-                  onChange={(e) => setIdentifier(e.target.value)}
+                  maxLength={120}
+                  onChange={(e) => { setIdentifier(e.target.value); setMatches([]); setSearched(false); setTruncated(false); setErrorMsg(""); }}
                   className="h-12 pl-10 text-base"
-                  disabled={isPending || scannerOpen}
+                  disabled={isPending || scannerOpen || searching}
                   autoFocus
                 />
               </div>
-              <Button type="submit" size="lg" className="h-12 gap-2 px-6" disabled={isPending || scannerOpen || !identifier.trim()}>
-                {isPending ? <span aria-hidden="true" className="h-4 w-4 animate-spin rounded-full border-2 border-current border-r-transparent" /> : <UserCheck className="h-4 w-4" aria-hidden="true" />}
-                {isPending ? "Validando..." : "Validar ingreso"}
+              <Button type="submit" size="lg" className="h-12 gap-2 px-6" disabled={isPending || scannerOpen || searching || !identifier.trim()}>
+                {searching ? <span aria-hidden="true" className="h-4 w-4 animate-spin rounded-full border-2 border-current border-r-transparent" /> : <Search className="h-4 w-4" aria-hidden="true" />}
+                {searching ? "Buscando..." : "Buscar socio"}
               </Button>
             </div>
-            <p className="text-xs text-muted-foreground">Para una identificación precisa, utilizá el ID o email del socio.</p>
+            <p className="text-xs text-muted-foreground">Seleccioná el socio para validar su ingreso o escaneá su credencial QR.</p>
           </form>
+          {searched && (
+            <div className="space-y-2" aria-live="polite">
+              {matches.length ? (
+                <>
+                  <p className="text-sm font-medium">{matches.length} {matches.length === 1 ? "socio encontrado" : "socios encontrados"}</p>
+                  {truncated && <p className="text-xs text-muted-foreground">Hay más coincidencias. Refiná por DNI, email o ID para identificar al socio.</p>}
+                  <div className="max-h-96 space-y-2 overflow-y-auto">
+                    {matches.map(member => (
+                      <div key={member.id} className="flex flex-col gap-3 rounded-xl border bg-background/40 p-3 sm:flex-row sm:items-center sm:justify-between">
+                        <div className="min-w-0 space-y-1">
+                          <p className="break-words font-semibold">{member.name}</p>
+                          <p className="break-words text-xs text-muted-foreground">Socio #{member.id}{member.dni ? " · DNI " + member.dni : ""}{member.email ? " · " + member.email : ""}</p>
+                          <span className={`inline-flex rounded-full px-2 py-0.5 text-xs font-medium ${member.status === "active" ? "bg-emerald-500/10 text-emerald-600 dark:text-emerald-400" : "bg-amber-500/10 text-amber-600 dark:text-amber-400"}`}>
+                            {member.status === "active" ? "Activo" : member.status === "suspended" ? "Suspendido" : member.status === "inactive" ? "Inactivo" : member.status}
+                          </span>
+                        </div>
+                        <Button type="button" className="shrink-0 gap-2" disabled={isPending || scannerOpen || searching} onClick={() => processAttendance(String(member.id))}><UserCheck className="size-4" aria-hidden="true"/> Validar ingreso</Button>
+                      </div>
+                    ))}
+                  </div>
+                </>
+              ) : <p className="rounded-xl border border-dashed p-4 text-center text-sm text-muted-foreground">No se encontraron socios con esos datos.</p>}
+            </div>
+          )}
           <div className="flex items-center gap-3">
             <div className="h-px flex-1 bg-border" />
             <span className="text-center text-xs text-muted-foreground">O utilizá la credencial digital</span>
             <div className="h-px flex-1 bg-border" />
           </div>
           {!scannerOpen && (
-            <Button type="button" variant="outline" className="h-auto min-h-24 w-full flex-col gap-2 rounded-xl py-4" disabled={isPending} onClick={() => {
+            <Button type="button" variant="outline" className="h-auto min-h-24 w-full flex-col gap-2 rounded-xl py-4" disabled={isPending || searching} onClick={() => {
               setErrorMsg("");
+              setSearched(false);
+              setMatches([]);
               setResult(null);
               setScannerOpen(true);
             }}>
@@ -232,6 +297,7 @@ export default function AsistenciasPage() {
           </Card>
         )}
       </div>
+      <AttendanceHistoryPanel revision={historyRevision} />
     </div>
   );
 }
