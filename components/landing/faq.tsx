@@ -12,20 +12,20 @@ const questions = [
 
 export function FAQ() {
   return (
-    <section id="preguntas" className="scroll-mt-24 border-t border-white/[0.06] bg-[#071320] py-10 text-white sm:py-12 lg:py-16">
+    <section id="preguntas" className="scroll-mt-24 border-t border-landing-line/[0.06] bg-landing-surface py-10 text-landing-ink sm:py-12 lg:py-16">
       <div className="mx-auto grid max-w-[1440px] gap-6 px-4 sm:px-6 lg:grid-cols-[0.75fr_1.25fr] lg:gap-14 lg:px-10">
         <div>
-          <h2 className="text-3xl font-semibold leading-tight tracking-[-0.045em] sm:text-4xl">Preguntas <span className="text-[#00d5d0]">frecuentes.</span></h2>
-          <p className="mt-3 max-w-md text-sm leading-relaxed text-slate-400 sm:text-base">Lo que necesitás saber antes de elegir Kivra.</p>
+          <h2 className="text-3xl font-semibold leading-tight tracking-[-0.045em] sm:text-4xl">Preguntas <span className="text-landing-brand">frecuentes.</span></h2>
+          <p className="mt-3 max-w-md text-sm leading-relaxed text-landing-muted sm:text-base">Lo que necesitás saber antes de elegir Kivra.</p>
         </div>
-        <div className="divide-y divide-white/10 rounded-2xl border border-white/10 bg-[#0b1927]">
+        <div className="divide-y divide-landing-line/10 rounded-2xl border border-landing-line/10 bg-landing-card">
           {questions.map(({ question, answer }) => (
             <details key={question} className="group px-4 sm:px-5">
-              <summary className="flex min-h-14 cursor-pointer list-none items-center justify-between gap-4 py-4 text-sm font-semibold text-slate-200 hover:text-white focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#00d5d0] [&::-webkit-details-marker]:hidden sm:text-base">
+              <summary className="flex min-h-14 cursor-pointer list-none items-center justify-between gap-4 py-4 text-sm font-semibold text-landing-copy-strong hover:text-landing-ink focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-landing-brand [&::-webkit-details-marker]:hidden sm:text-base">
                 {question}
-                <ChevronDown aria-hidden="true" className="size-4 shrink-0 text-[#00d5d0] transition-transform group-open:rotate-180" />
+                <ChevronDown aria-hidden="true" className="size-4 shrink-0 text-landing-brand transition-transform group-open:rotate-180" />
               </summary>
-              <p className="pb-4 pr-5 text-sm leading-relaxed text-slate-400">{answer}</p>
+              <p className="pb-4 pr-5 text-sm leading-relaxed text-landing-muted">{answer}</p>
             </details>
           ))}
         </div>

@@ -111,16 +111,16 @@ function FeatureList({ feature }: { feature: Feature }) {
   return (
     <div className="min-w-0">
       <div className="flex items-center gap-3">
-        <div className="flex size-10 shrink-0 items-center justify-center rounded-lg border border-[#00d5d0]/20 bg-[#00d5d0]/10 text-[#00d5d0]">
+        <div className="flex size-10 shrink-0 items-center justify-center rounded-lg border border-[#00d5d0]/20 bg-[#00d5d0]/10 text-landing-brand">
           <Icon aria-hidden="true" className="size-5" strokeWidth={1.7} />
         </div>
-        <h3 className="text-xl font-semibold tracking-tight text-white">{feature.title}</h3>
+        <h3 className="text-xl font-semibold tracking-tight text-landing-ink">{feature.title}</h3>
       </div>
-      <p className="mt-3 text-sm leading-relaxed text-slate-400">{feature.description}</p>
+      <p className="mt-3 text-sm leading-relaxed text-landing-muted">{feature.description}</p>
       <ul className="mt-4 space-y-2">
         {feature.benefits.map((benefit) => (
-          <li key={benefit} className="flex items-start gap-2 text-sm text-slate-300">
-            <CheckCircle2 aria-hidden="true" className="mt-0.5 size-4 shrink-0 text-[#00d5d0]" />
+          <li key={benefit} className="flex items-start gap-2 text-sm text-landing-copy">
+            <CheckCircle2 aria-hidden="true" className="mt-0.5 size-4 shrink-0 text-landing-brand" />
             {benefit}
           </li>
         ))}
@@ -138,13 +138,13 @@ export function Services({ images }: ServicesProps) {
   const supporting = features.filter((feature) => !highlights.some((item) => item.key === feature.key))
 
   return (
-    <section id="modulos" className="scroll-mt-24 bg-[#071320] py-10 text-white sm:py-12 lg:py-16">
+    <section id="modulos" className="scroll-mt-24 bg-landing-surface py-10 text-landing-ink sm:py-12 lg:py-16">
       <div className="mx-auto max-w-[1440px] px-4 sm:px-6 lg:px-10">
         <div className="mx-auto mb-8 max-w-3xl text-center">
           <h2 className="text-3xl font-semibold leading-tight tracking-[-0.045em] sm:text-4xl lg:text-5xl">
-            Menos tareas administrativas. <span className="block text-[#00d5d0]">Más tiempo para entrenar.</span>
+            Menos tareas administrativas. <span className="block text-landing-brand">Más tiempo para entrenar.</span>
           </h2>
-          <p className="mt-4 text-sm leading-relaxed text-slate-400 sm:text-base">
+          <p className="mt-4 text-sm leading-relaxed text-landing-muted sm:text-base">
             Conocé las herramientas reales de Kivra, desde la gestión de alumnos hasta las rutinas y reservas.
           </p>
         </div>
@@ -155,17 +155,17 @@ export function Services({ images }: ServicesProps) {
             const image = images[key]
             const reverse = index % 2 === 1
             return (
-              <article id={anchor} key={key} className={`grid min-w-0 scroll-mt-24 items-center gap-5 rounded-2xl border border-white/[0.08] bg-[#0b1927] p-5 sm:p-6 lg:gap-8 lg:p-7 ${image ? (reverse ? "lg:grid-cols-[minmax(0,1.25fr)_minmax(0,0.75fr)]" : "lg:grid-cols-[minmax(0,0.75fr)_minmax(0,1.25fr)]") : "lg:grid-cols-[minmax(0,1fr)_auto]"}`}>
+              <article id={anchor} key={key} className={`grid min-w-0 scroll-mt-24 items-center gap-5 rounded-2xl border border-landing-line/[0.08] bg-landing-card p-5 sm:p-6 lg:gap-8 lg:p-7 ${image ? (reverse ? "lg:grid-cols-[minmax(0,1.25fr)_minmax(0,0.75fr)]" : "lg:grid-cols-[minmax(0,0.75fr)_minmax(0,1.25fr)]") : "lg:grid-cols-[minmax(0,1fr)_auto]"}`}>
                 <div className={image && reverse ? "lg:order-2" : ""}>
                   <FeatureList feature={feature} />
-                  {!image && <p className="mt-3 text-sm text-slate-400">Conocé el funcionamiento del módulo durante una demostración.</p>}
+                  {!image && <p className="mt-3 text-sm text-landing-muted">Conocé el funcionamiento del módulo durante una demostración.</p>}
                 </div>
                 {image ? (
                   <div className={`min-w-0 ${reverse ? "lg:order-1" : ""}`}>
                     <ProductPreview src={image} title={feature.title} description={feature.description} variant="desktop" aspectRatio="video" showHeader={false} className="shadow-none" />
                   </div>
                 ) : (
-                  <Link href="#contacto" className="inline-flex min-h-11 items-center justify-center gap-2 rounded-xl border border-[#00d5d0]/25 px-4 py-2 text-sm font-semibold text-[#00d5d0] hover:bg-[#00d5d0]/10">
+                  <Link href="#contacto" className="inline-flex min-h-11 items-center justify-center gap-2 rounded-xl border border-[#00d5d0]/25 px-4 py-2 text-sm font-semibold text-landing-brand hover:bg-[#00d5d0]/10">
                     Ver en una demo <ArrowRight aria-hidden="true" className="size-4" />
                   </Link>
                 )}
@@ -175,7 +175,7 @@ export function Services({ images }: ServicesProps) {
         </div>
         <div className="mt-4 grid gap-4 sm:grid-cols-2 lg:mt-5 lg:grid-cols-3">
           {supporting.map((feature) => (
-            <article key={feature.key} className="flex min-w-0 flex-col gap-5 rounded-xl border border-white/[0.08] bg-[#0b1927] p-5">
+            <article key={feature.key} className="flex min-w-0 flex-col gap-5 rounded-xl border border-landing-line/[0.08] bg-landing-card p-5">
               <FeatureList feature={feature} />
               {images[feature.key] && (
                 <div className="mt-auto">
@@ -186,7 +186,7 @@ export function Services({ images }: ServicesProps) {
           ))}
         </div>
         <div className="mt-7 flex justify-center">
-          <Link href="#perfiles" className="inline-flex min-h-11 items-center gap-2 rounded-xl border border-white/10 px-5 text-sm font-semibold text-[#00d5d0] hover:bg-white/5">
+          <Link href="#perfiles" className="inline-flex min-h-11 items-center gap-2 rounded-xl border border-landing-line/10 px-5 text-sm font-semibold text-landing-brand hover:bg-landing-line/5">
             Ver la experiencia de cada usuario <ArrowRight aria-hidden="true" className="size-4" />
           </Link>
         </div>

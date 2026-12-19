@@ -28,7 +28,7 @@ export function Hero({ images }: HeroProps) {
   return (
     <section
       id="producto"
-      className="relative isolate scroll-mt-20 overflow-hidden bg-[#071320] pt-18 text-white"
+      className="relative isolate scroll-mt-20 overflow-hidden bg-landing-surface pt-18 text-landing-ink"
     >
       <div
         aria-hidden="true"
@@ -55,7 +55,7 @@ export function Hero({ images }: HeroProps) {
                 className="size-2 shrink-0 rounded-full bg-[#00d5d0] shadow-[0_0_12px_#00d5d0]"
               />
 
-              <span className="min-w-0 text-[10px] font-semibold uppercase tracking-[0.12em] text-cyan-300 sm:text-xs">
+              <span className="min-w-0 text-[10px] font-semibold uppercase tracking-[0.12em] text-landing-badge-ink sm:text-xs">
                 Software para gestión y entrenamiento
               </span>
 
@@ -65,19 +65,19 @@ export function Hero({ images }: HeroProps) {
 
               Gestión inteligente para
 
-              <span className="block bg-gradient-to-r from-sky-400 via-cyan-300 to-[#00d5d0] bg-clip-text text-transparent">
+              <span className="block bg-gradient-to-r from-landing-gradient-blue via-landing-gradient-cyan to-landing-brand bg-clip-text text-transparent">
                 gimnasios y centros de entrenamiento.
               </span>
 
             </h1>
 
-            <p className="mx-auto mt-4 max-w-xl text-base leading-relaxed text-slate-300 sm:text-lg lg:mx-0">
+            <p className="mx-auto mt-4 max-w-xl text-base leading-relaxed text-landing-copy sm:text-lg lg:mx-0">
 
               Gestioná alumnos, membresías, entrenamientos, reservas y cobros desde una sola plataforma.
 
             </p>
 
-            <p className="mt-2 text-sm leading-relaxed text-slate-400">
+            <p className="mt-2 text-sm leading-relaxed text-landing-muted">
 
               Para gimnasios, entrenadores personales, centros de entrenamiento funcional y estudios fitness.
 
@@ -104,7 +104,7 @@ export function Hero({ images }: HeroProps) {
               <Button
                 size="lg"
                 variant="outline"
-                className="h-12 w-full rounded-xl border-white/15 bg-white/[0.035] px-5 text-white hover:bg-white/10 hover:text-white sm:w-auto"
+                className="h-12 w-full rounded-xl border-landing-line/15 bg-landing-line/[0.035] px-5 text-landing-ink hover:bg-landing-line/10 hover:text-landing-ink sm:w-auto"
                 asChild
               >
                 <Link href="#soluciones">
@@ -112,7 +112,7 @@ export function Hero({ images }: HeroProps) {
 
                   <ArrowDown
                     aria-hidden="true"
-                    className="ml-1 size-4 shrink-0 text-[#00d5d0]"
+                    className="ml-1 size-4 shrink-0 text-landing-brand"
                   />
                 </Link>
               </Button>
@@ -125,11 +125,11 @@ export function Hero({ images }: HeroProps) {
               {benefits.map(({ icon: Icon, label }) => (
                 <li
                   key={label}
-                  className="inline-flex max-w-full shrink-0 items-center gap-1.5 rounded-full border border-white/[0.06] bg-white/[0.025] px-2.5 py-1.5 text-[11px] leading-tight text-slate-400 sm:text-xs"
+                  className="inline-flex max-w-full shrink-0 items-center gap-1.5 rounded-full border border-landing-line/[0.06] bg-landing-line/[0.025] px-2.5 py-1.5 text-[11px] leading-tight text-landing-muted sm:text-xs"
                 >
                   <Icon
                     aria-hidden="true"
-                    className="size-3.5 shrink-0 text-[#00d5d0]"
+                    className="size-3.5 shrink-0 text-landing-brand"
                   />
 
                   <span>{label}</span>
@@ -148,7 +148,7 @@ export function Hero({ images }: HeroProps) {
               className="pointer-events-none absolute -inset-5 rounded-full bg-[#00d5d0]/10 blur-[80px]"
             />
 
-            <div className="relative rounded-2xl border border-[#00d5d0]/20 bg-white/[0.025] p-1.5 shadow-[0_20px_70px_rgba(0,0,0,0.35)] sm:p-2">
+            <div className="relative rounded-2xl border border-[#00d5d0]/20 bg-landing-line/[0.025] p-1.5 shadow-[0_20px_70px_rgba(0,0,0,0.35)] sm:p-2">
 
               <ProductPreview
                 src={images.dashboard}
