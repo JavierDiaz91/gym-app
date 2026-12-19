@@ -26,10 +26,10 @@ const initialForm = {
 }
 
 const inputClass =
-  "w-full min-w-0 rounded-lg border border-white/10 bg-[#0b1927] px-3 py-2.5 text-base text-white placeholder:text-slate-500 outline-none transition-colors hover:border-white/20 focus:border-[#00d5d0] focus:ring-1 focus:ring-[#00d5d0] disabled:opacity-60 sm:text-sm"
+  "w-full min-w-0 rounded-lg border border-landing-line/25 dark:border-landing-line/10 bg-landing-card px-3 py-2.5 text-base text-landing-ink placeholder:text-landing-subtle outline-none transition-colors hover:border-landing-line/40 dark:hover:border-landing-line/20 focus:border-landing-brand focus:ring-1 focus:ring-landing-brand disabled:opacity-60 sm:text-sm"
 
 const labelClass =
-  "mb-1.5 block text-xs font-medium leading-relaxed text-slate-300 sm:text-sm"
+  "mb-1.5 block text-xs font-medium leading-relaxed text-landing-copy sm:text-sm"
 
 export function ContactForm() {
   const [form, setForm] = useState(initialForm)
@@ -105,14 +105,14 @@ export function ContactForm() {
 
         <CheckCircle2
           aria-hidden="true"
-          className="mb-4 size-12 text-[#00d5d0]"
+          className="mb-4 size-12 text-landing-brand"
         />
 
-        <h3 className="text-2xl font-semibold text-white">
+        <h3 className="text-2xl font-semibold text-landing-ink">
           ¡Solicitud enviada!
         </h3>
 
-        <p className="mt-3 max-w-sm text-sm leading-relaxed text-slate-400">
+        <p className="mt-3 max-w-sm text-sm leading-relaxed text-landing-muted">
           Gracias por tu interés en Kivra.
           Pronto nos comunicaremos con vos para
           conocer las necesidades de tu actividad.
@@ -121,7 +121,7 @@ export function ContactForm() {
         <button
           type="button"
           onClick={() => setSuccess(false)}
-          className="mt-5 text-sm font-medium text-[#00d5d0] hover:underline"
+          className="mt-5 text-sm font-medium text-landing-brand hover:underline"
         >
           Enviar otra consulta
         </button>
@@ -312,7 +312,7 @@ export function ContactForm() {
           className={`${inputClass} resize-y`}
         />
 
-        <p className="mt-1 text-right text-xs text-slate-500">
+        <p className="mt-1 text-right text-xs text-landing-subtle">
           {form.message.length}/1400
         </p>
 
@@ -341,7 +341,7 @@ export function ContactForm() {
       {error && (
         <div
           role="alert"
-          className="flex items-start gap-2.5 rounded-lg border border-red-500/20 bg-red-500/10 p-3 text-sm text-red-300"
+          className="flex items-start gap-2.5 rounded-lg border border-red-500/20 bg-red-500/10 p-3 text-sm text-landing-danger"
         >
 
           <AlertCircle
@@ -358,7 +358,7 @@ export function ContactForm() {
       <button
         type="submit"
         disabled={loading}
-        className="flex min-h-12 w-full items-center justify-center gap-2 rounded-xl bg-[#00d5d0] px-5 py-3 text-sm font-semibold text-[#071320] shadow-[0_0_25px_rgba(0,213,208,0.12)] transition-colors hover:bg-[#2ae8e2] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#00d5d0] disabled:cursor-not-allowed disabled:opacity-60"
+        className="flex min-h-12 w-full items-center justify-center gap-2 rounded-xl bg-[#00d5d0] px-5 py-3 text-sm font-semibold text-[#071320] shadow-[0_0_25px_rgba(0,213,208,0.12)] transition-colors hover:bg-[#2ae8e2] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-landing-brand disabled:cursor-not-allowed disabled:opacity-60"
       >
 
         {loading ? (
@@ -384,11 +384,11 @@ export function ContactForm() {
       </button>
 
       {/* Privacidad */}
-      <div className="flex items-start justify-center gap-2 text-center text-xs leading-relaxed text-slate-400">
+      <div className="flex items-start justify-center gap-2 text-center text-xs leading-relaxed text-landing-muted">
 
         <ShieldCheck
           aria-hidden="true"
-          className="mt-0.5 size-4 shrink-0 text-[#00d5d0]"
+          className="mt-0.5 size-4 shrink-0 text-landing-brand"
         />
 
         <p>
@@ -399,7 +399,7 @@ export function ContactForm() {
             href="/privacidad"
             target="_blank"
             rel="noopener noreferrer"
-            className="text-[#00d5d0] hover:underline"
+            className="text-landing-brand hover:underline"
           >
             Política de privacidad
           </Link>.

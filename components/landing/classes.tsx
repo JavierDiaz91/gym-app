@@ -52,7 +52,7 @@ export function Classes() {
   return (
     <section
       id="diferenciales"
-      className="relative isolate scroll-mt-20 overflow-hidden border-t border-white/[0.06] bg-[#071320] py-9 text-white sm:py-12 lg:py-12"
+      className="relative isolate scroll-mt-20 overflow-hidden border-t border-landing-line/[0.06] bg-landing-surface py-9 text-landing-ink sm:py-12 lg:py-12"
     >
       <div
         aria-hidden="true"
@@ -66,7 +66,7 @@ export function Classes() {
         {/* Encabezado */}
         <div className="mx-auto mb-6 max-w-3xl text-center sm:mb-8">
 
-          <p className="text-[11px] font-semibold uppercase tracking-[0.16em] text-[#00d5d0]">
+          <p className="text-[11px] font-semibold uppercase tracking-[0.16em] text-landing-brand">
             Tecnología que impulsa tu negocio
           </p>
 
@@ -74,13 +74,13 @@ export function Classes() {
 
             Diseñado para hoy.{" "}
 
-            <span className="bg-gradient-to-r from-sky-400 to-[#00d5d0] bg-clip-text text-transparent">
+            <span className="bg-gradient-to-r from-landing-gradient-blue to-landing-brand bg-clip-text text-transparent">
               Preparado para crecer.
             </span>
 
           </h2>
 
-          <p className="mx-auto mt-3 max-w-2xl text-sm leading-relaxed text-slate-400 sm:text-base">
+          <p className="mx-auto mt-3 max-w-2xl text-sm leading-relaxed text-landing-muted sm:text-base">
             Accesos diferenciados, gestión online y módulos configurables.
           </p>
 
@@ -92,14 +92,14 @@ export function Classes() {
           {principles.map(({ icon: Icon, title, description }) => (
             <article
               key={title}
-              className="flex min-w-0 items-start gap-3 rounded-xl border border-white/[0.08] bg-[#0b1927] p-4 transition-colors duration-200 hover:border-[#00d5d0]/25 hover:bg-[#0d2030] sm:p-5"
+              className="flex min-w-0 items-start gap-3 rounded-xl border border-landing-line/[0.08] bg-landing-card p-4 transition-colors duration-200 hover:border-[#00d5d0]/25 hover:bg-landing-gradient-mid sm:p-5"
             >
 
               <div className="flex size-11 shrink-0 items-center justify-center rounded-xl border border-[#00d5d0]/15 bg-[#00d5d0]/10">
 
                 <Icon
                   aria-hidden="true"
-                  className="size-5 text-[#00d5d0]"
+                  className="size-5 text-landing-brand"
                   strokeWidth={1.7}
                 />
 
@@ -107,11 +107,11 @@ export function Classes() {
 
               <div className="min-w-0">
 
-                <h3 className="text-base font-semibold leading-snug tracking-tight text-white">
+                <h3 className="text-base font-semibold leading-snug tracking-tight text-landing-ink">
                   {title}
                 </h3>
 
-                <p className="mt-1.5 text-sm leading-relaxed text-slate-400">
+                <p className="mt-1.5 text-sm leading-relaxed text-landing-muted">
                   {description}
                 </p>
 

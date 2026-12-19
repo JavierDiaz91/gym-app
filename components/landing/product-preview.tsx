@@ -73,8 +73,8 @@ export function ProductPreview({
     <div
       className={cn(
         "group relative w-full min-w-0 overflow-hidden",
-        "rounded-xl border border-white/[0.09]",
-        "bg-[#080f19] shadow-lg shadow-black/15",
+        "rounded-xl border border-landing-line/[0.09]",
+        "bg-landing-preview shadow-lg shadow-black/15",
         "transition-colors duration-200",
         "hover:border-[#00d5d0]/25",
         className
@@ -82,7 +82,7 @@ export function ProductPreview({
     >
       {/* Barra superior compacta */}
       {showHeader && variant !== "default" && (
-        <div className="flex min-h-9 min-w-0 items-center gap-2 border-b border-white/[0.07] bg-[#101c29] px-2.5 sm:gap-3 sm:px-3">
+        <div className="flex min-h-9 min-w-0 items-center gap-2 border-b border-landing-line/[0.07] bg-landing-preview-bar px-2.5 sm:gap-3 sm:px-3">
 
           <div
             aria-hidden="true"
@@ -97,10 +97,10 @@ export function ProductPreview({
 
             <DeviceIcon
               aria-hidden="true"
-              className="size-3 shrink-0 text-[#00d5d0]"
+              className="size-3 shrink-0 text-landing-brand"
             />
 
-            <span className="min-w-0 truncate text-[10px] font-medium text-slate-300 sm:text-[11px]">
+            <span className="min-w-0 truncate text-[10px] font-medium text-landing-copy sm:text-[11px]">
               Kivra · {title}
             </span>
 
@@ -126,14 +126,14 @@ export function ProductPreview({
                 "relative block w-full min-w-0 cursor-zoom-in",
                 "overflow-hidden focus-visible:outline-none",
                 "focus-visible:ring-2 focus-visible:ring-inset",
-                "focus-visible:ring-[#00d5d0]"
+                "focus-visible:ring-landing-brand"
               )}
             >
 
               <div
                 className={cn(
                   "relative flex w-full min-w-0 items-center justify-center",
-                  "overflow-hidden bg-[#080f19]",
+                  "overflow-hidden bg-landing-preview",
                   frameClass
                 )}
               >
@@ -164,7 +164,7 @@ export function ProductPreview({
                     "shadow-md backdrop-blur-sm",
                     "transition-colors duration-200",
                     "group-hover:border-[#00d5d0]/40",
-                    "group-hover:text-[#00d5d0]"
+                    "group-hover:text-landing-brand"
                   )}
                 >
                   <Maximize2 className="size-3.5 sm:size-4" />
@@ -182,8 +182,8 @@ export function ProductPreview({
               "w-[calc(100%-1.5rem)]",
               "max-h-[92dvh] overflow-y-auto",
               "sm:max-w-[min(1400px,95vw)]",
-              "border-white/10 bg-[#0b1522]",
-              "p-3 text-white sm:p-5"
+              "border-landing-line/10 bg-landing-preview-modal",
+              "p-3 text-landing-ink sm:p-5"
             )}
           >
 
@@ -191,12 +191,12 @@ export function ProductPreview({
               {title}
             </DialogTitle>
 
-            <DialogDescription className="text-sm text-slate-400">
+            <DialogDescription className="text-sm text-landing-muted">
               {description ??
                 "Conocé la experiencia de Kivra en detalle."}
             </DialogDescription>
 
-            <div className="flex min-w-0 items-center justify-center overflow-hidden rounded-lg border border-white/[0.07] bg-[#080f19]">
+            <div className="flex min-w-0 items-center justify-center overflow-hidden rounded-lg border border-landing-line/[0.07] bg-landing-preview">
 
               {/* eslint-disable-next-line @next/next/no-img-element */}
               <img
@@ -216,7 +216,7 @@ export function ProductPreview({
           className={cn(
             "relative flex flex-col items-center justify-center",
             "gap-2.5 overflow-hidden p-4 text-center",
-            "bg-gradient-to-br from-[#102432] to-[#080f19]",
+            "bg-gradient-to-br from-landing-preview-empty to-landing-preview",
             isNatural ? "aspect-video" : frameClass
           )}
         >
@@ -225,17 +225,17 @@ export function ProductPreview({
 
             <ImageIcon
               aria-hidden="true"
-              className="size-5 text-[#00d5d0]"
+              className="size-5 text-landing-brand"
             />
 
           </div>
 
-          <p className="text-sm font-medium text-slate-200">
+          <p className="text-sm font-medium text-landing-copy-strong">
             {title}
           </p>
 
           {description && (
-            <p className="max-w-xs text-xs leading-relaxed text-slate-400">
+            <p className="max-w-xs text-xs leading-relaxed text-landing-muted">
               {description}
             </p>
           )}
@@ -245,9 +245,9 @@ export function ProductPreview({
 
       {/* Pie de imagen opcional */}
       {showCaption && description && src && (
-        <div className="border-t border-white/[0.07] bg-[#0b1522] px-3 py-2.5">
+        <div className="border-t border-landing-line/[0.07] bg-landing-preview-modal px-3 py-2.5">
 
-          <p className="text-xs leading-relaxed text-slate-400">
+          <p className="text-xs leading-relaxed text-landing-muted">
             {description}
           </p>
 
