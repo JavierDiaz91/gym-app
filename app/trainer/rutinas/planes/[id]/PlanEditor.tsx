@@ -4,7 +4,7 @@ import { useRouter } from "next/navigation";
 import Link from "next/link";
 import { saveTrainingPlanDraft, publishTrainingPlan, duplicateTrainingPlan, assignTrainingPlan, type PlanDraft, type PlanDay, type PlanBlock, type PlanItem, type CircuitWeek, type Prescription } from "../actions";
 
-type Plan = { id: number; title: string; durationWeeks: number; status: string; draft: PlanDraft };
+type Plan = { id: number; title: string; description: string; durationWeeks: number; status: string; draft: PlanDraft };
 const field = "w-full rounded-lg border bg-background px-3 py-2 text-sm";
 const button = "rounded-lg border px-3 py-2 text-sm disabled:opacity-50";
 const suggestedSections = (): PlanBlock[] => [
@@ -39,6 +39,7 @@ function transformWeeks(draft: PlanDraft, fromWeek: number, toWeeks: number[], t
 export default function PlanEditor({ plan, members, exercises }: { plan: Plan; members: { id: number; name: string }[]; exercises: { id: number; name: string; imageUrl: string; instructions: string }[] }) {
   const router = useRouter();
   const [draft, setDraft] = useState<PlanDraft>(() => plan.status === "draft" && (!plan.draft?.days || plan.draft.days.length === 0) ? { days: [{ title: "Día 1", modality: "strength", blocks: suggestedSections() }] } : (plan.draft || { days: [] }));
+  const [details, setDetails] = useState({ title: plan.title, description: plan.description });
   const [week, setWeek] = useState(0);
   const [selectedDay, setSelectedDay] = useState(0);
   const [memberId, setMemberId] = useState(members[0]?.id || 0);
@@ -49,10 +50,10 @@ export default function PlanEditor({ plan, members, exercises }: { plan: Plan; m
   const [rirIncrement, setRirIncrement] = useState(0);
   const [deload, setDeload] = useState(false);
   const [preview, setPreview] = useState<PlanDraft | null>(null);
-  const [savedSnapshot, setSavedSnapshot] = useState(() => JSON.stringify(plan.draft || { days: [] }));
-  const hasUnsavedChanges = plan.status === "draft" && JSON.stringify(draft) !== savedSnapshot;
+  const [savedSnapshot, setSavedSnapshot] = useState(() => JSON.stringify({ draft: plan.draft || { days: [] }, details: { title: plan.title, description: plan.description } }));
+  const hasUnsavedChanges = plan.status === "draft" && JSON.stringify({ draft, details }) !== savedSnapshot;
   const [pending, start] = useTransition();
-  const editable = plan.status === "draft" || personalize;
+  const editable = plan.status === "draft" || (plan.status === "published" && personalize);
   const change = (next: PlanDraft) => setDraft(next);
   const updateDay = (di: number, fn: (day: PlanDay) => PlanDay) =>
     change({ days: draft.days.map((d, i) => i === di ? fn(d) : d) });
@@ -138,22 +139,22 @@ export default function PlanEditor({ plan, members, exercises }: { plan: Plan; m
     });
   }
   const saveDraft = () => {
-    const snapshot = JSON.stringify(draft);
-    run(() => saveTrainingPlanDraft(plan.id, draft), () => setSavedSnapshot(snapshot));
+    const snapshot = JSON.stringify({ draft, details });
+    run(() => saveTrainingPlanDraft(plan.id, draft, details), () => setSavedSnapshot(snapshot));
   };
   const saveAndPublish = () => {
     if (!window.confirm("¿Finalizar la rutina para poder asignarla a tus alumnos?")) return;
     run(async () => {
-      const saved = await saveTrainingPlanDraft(plan.id, draft);
+      const saved = await saveTrainingPlanDraft(plan.id, draft, details);
       return saved.success ? publishTrainingPlan(plan.id) : saved;
     }, () => router.refresh());
   };
   return <main className="mx-auto max-w-6xl space-y-5 p-4 md:p-8 text-foreground">
     <Link href="/trainer/rutinas/planes" className="text-sm text-primary">← Volver a mis rutinas</Link>
     <div className="flex flex-wrap justify-between gap-3">
-      <div><h1 className="text-2xl font-bold">{plan.title}</h1><p className="text-sm text-muted-foreground">{plan.durationWeeks} semanas · {plan.status === "draft" ? "Borrador" : "Publicado"}{plan.status === "published" && personalize ? " · Personalización para alumno (sin modificar plantilla)" : ""}</p></div>
+      <div><h1 className="text-2xl font-bold">{plan.title}</h1><p className="text-sm text-muted-foreground">{plan.durationWeeks} semanas · {plan.status === "draft" ? "Borrador" : plan.status === "archived" ? "Archivado" : "Publicado"}{plan.status === "published" && personalize ? " · Personalización para alumno (sin modificar plantilla)" : ""}</p></div>
       <div className="flex flex-wrap gap-2">
-        <button className={button} disabled={pending} onClick={() => run(() => duplicateTrainingPlan(plan.id), (id) => id && router.push("/trainer/rutinas/planes/" + id))}>Duplicar rutina</button>
+        <button className={button} disabled={pending} onClick={() => { if (hasUnsavedChanges && !window.confirm("Hay cambios sin guardar. Se duplicará la última versión guardada. ¿Continuar?")) return; run(() => duplicateTrainingPlan(plan.id), (id) => id && router.push("/trainer/rutinas/planes/" + id)); }}>Duplicar rutina</button>
 
       </div>
     </div>
@@ -164,6 +165,16 @@ export default function PlanEditor({ plan, members, exercises }: { plan: Plan; m
         <button type="button" className="rounded-lg bg-primary px-3 py-2 text-sm font-semibold text-black disabled:opacity-50" disabled={pending} onClick={saveAndPublish}>Guardar y finalizar rutina</button>
       </div>
     </div>}
+    {plan.status === "draft" && <section className="space-y-3 rounded-xl border border-slate-300 bg-muted/10 p-4 dark:border-slate-700">
+      <h2 className="text-base font-bold">Datos de la planificación</h2>
+      <label className="block text-sm font-semibold">Nombre
+        <input className={field + " mt-1"} value={details.title} maxLength={150} disabled={pending} onChange={e => setDetails(prev => ({ ...prev, title: e.target.value }))}/>
+      </label>
+      <label className="block text-sm font-semibold">Descripción
+        <textarea className={field + " mt-1"} value={details.description} maxLength={2000} rows={2} disabled={pending} onChange={e => setDetails(prev => ({ ...prev, description: e.target.value }))}/>
+      </label>
+    </section>}
+    {plan.status === "archived" && <p className="rounded-lg border p-3 text-sm text-muted-foreground">Esta rutina está archivada. Las asignaciones existentes se conservan; para volver a asignarla, restaurala desde el listado. También podés duplicarla.</p>}
     {plan.status === "published" && <a href="#asignar-alumno" className="inline-flex rounded-xl bg-primary px-4 py-2 text-sm font-bold text-slate-950">Continuar: asignar a un alumno ↓</a>}
     {plan.status === "published" && <p className="rounded-lg border p-3 text-sm text-muted-foreground">Esta rutina ya está lista para asignar. Si querés modificarla, duplicala; también podés personalizarla para un alumno sin alterar la original.</p>}
     {message && <p role="status" className="rounded-lg border p-3 text-sm">{message}</p>}
