@@ -49,7 +49,7 @@ function Brand({
     >
 
       {/* Logo original de Kivra */}
-      <div className="relative flex h-11 w-11 shrink-0 items-center justify-center rounded-full border-2 border-cyan-400 bg-[#081827] shadow-[0_0_22px_rgba(0,213,208,0.24)]">
+      <div className="relative flex h-11 w-11 shrink-0 items-center justify-center rounded-full border-2 border-cyan-400 bg-[#081827] shadow-[0_1px_5px_rgba(0,213,208,0.10)] dark:shadow-[0_0_22px_rgba(0,213,208,0.24)]">
 
         <Dumbbell
           aria-hidden="true"
@@ -95,7 +95,7 @@ export function Header() {
   }
 
   return (
-    <header className="fixed inset-x-0 top-0 z-50 border-b border-landing-line/[0.08] bg-landing-surface/90 text-landing-ink shadow-[0_4px_30px_rgba(0,0,0,0.12)] backdrop-blur-xl">
+    <header className="fixed inset-x-0 top-0 z-50 border-b border-landing-line/[0.08] bg-landing-surface/90 text-landing-ink shadow-[0_2px_10px_rgba(18,43,60,0.04)] dark:shadow-[0_4px_30px_rgba(0,0,0,0.12)] backdrop-blur-xl">
 
       <div className="mx-auto max-w-[1440px] px-4 sm:px-8 lg:px-12">
 
@@ -145,7 +145,7 @@ export function Header() {
             </Button>
 
             <Button
-              className="min-h-10 rounded-xl bg-[#00d5d0] px-4 text-sm font-semibold text-[#071320] shadow-[0_0_20px_rgba(0,213,208,0.12)] transition-colors hover:bg-[#2ae8e2]"
+              className="min-h-10 rounded-xl bg-[#00d5d0] px-4 text-sm font-semibold text-[#071320] shadow-none dark:shadow-[0_0_20px_rgba(0,213,208,0.12)] transition-colors hover:bg-[#2ae8e2]"
               asChild
             >
 
@@ -294,7 +294,7 @@ export function Header() {
                     </Button>
 
                     <Button
-                      className="min-h-12 rounded-xl bg-[#00d5d0] font-semibold text-[#071320] shadow-[0_0_20px_rgba(0,213,208,0.12)] hover:bg-[#2ae8e2]"
+                      className="min-h-12 rounded-xl bg-[#00d5d0] font-semibold text-[#071320] shadow-none dark:shadow-[0_0_20px_rgba(0,213,208,0.12)] hover:bg-[#2ae8e2]"
                       asChild
                     >
 

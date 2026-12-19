@@ -125,9 +125,9 @@ export function Showcase({ images }: ShowcaseProps) {
         aria-hidden="true"
         className="pointer-events-none absolute inset-0 -z-10 overflow-hidden"
       >
-        <div className="absolute -left-40 top-1/3 size-[350px] rounded-full bg-blue-600/[0.07] blur-[130px]" />
+        <div className="absolute -left-40 top-1/3 size-[350px] rounded-full bg-blue-600/[0.025] dark:bg-blue-600/[0.07] blur-[130px]" />
 
-        <div className="absolute -right-40 bottom-0 size-[350px] rounded-full bg-[#00d5d0]/[0.07] blur-[130px]" />
+        <div className="absolute -right-40 bottom-0 size-[350px] rounded-full bg-[#00d5d0]/[0.025] dark:bg-[#00d5d0]/[0.07] blur-[130px]" />
       </div>
 
       <div className="mx-auto max-w-[1440px] px-4 sm:px-6 lg:px-10">
@@ -195,7 +195,7 @@ export function Showcase({ images }: ShowcaseProps) {
         </div>
 
         {/* Presentación del perfil seleccionado */}
-        <div className="overflow-hidden rounded-2xl border border-landing-line/[0.08] bg-gradient-to-br from-landing-gradient-mid to-landing-gradient-end p-4 shadow-lg shadow-black/15 sm:p-5 lg:p-6">
+        <div className="overflow-hidden rounded-2xl border border-landing-line/[0.08] bg-gradient-to-br from-landing-gradient-mid to-landing-gradient-end p-4 shadow-sm shadow-slate-900/5 dark:shadow-lg dark:shadow-black/15 sm:p-5 lg:p-6">
 
           <div
             key={profile.id}

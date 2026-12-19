@@ -26,18 +26,18 @@ export function CTA() {
         aria-hidden="true"
         className="pointer-events-none absolute inset-0 -z-10 overflow-hidden"
       >
-        <div className="absolute -left-32 top-0 size-80 rounded-full bg-[#00d5d0]/[0.06] blur-[120px]" />
+        <div className="absolute -left-32 top-0 size-80 rounded-full bg-[#00d5d0]/[0.025] dark:bg-[#00d5d0]/[0.06] blur-[120px]" />
 
-        <div className="absolute -right-32 bottom-0 size-80 rounded-full bg-blue-600/[0.08] blur-[120px]" />
+        <div className="absolute -right-32 bottom-0 size-80 rounded-full bg-blue-600/[0.025] dark:bg-blue-600/[0.08] blur-[120px]" />
       </div>
 
       <div className="mx-auto max-w-[1440px] px-4 sm:px-6 lg:px-10">
 
-        <div className="relative overflow-hidden rounded-2xl border border-[#00d5d0]/15 bg-gradient-to-br from-landing-highlight via-landing-gradient-mid to-landing-gradient-end p-4 shadow-lg shadow-black/15 sm:p-6 lg:p-8">
+        <div className="relative overflow-hidden rounded-2xl border border-[#00d5d0]/15 bg-gradient-to-br from-landing-highlight via-landing-gradient-mid to-landing-gradient-end p-4 shadow-sm shadow-slate-900/5 dark:shadow-lg dark:shadow-black/15 sm:p-6 lg:p-8">
 
           <div
             aria-hidden="true"
-            className="pointer-events-none absolute -left-24 top-0 size-80 rounded-full bg-[#00d5d0]/[0.07] blur-[100px]"
+            className="pointer-events-none absolute -left-24 top-0 size-80 rounded-full bg-[#00d5d0]/[0.025] dark:bg-[#00d5d0]/[0.07] blur-[100px]"
           />
 
           <div className="relative grid min-w-0 items-center gap-6 lg:grid-cols-[0.9fr_1.1fr] lg:gap-8">
@@ -138,7 +138,7 @@ export function CTA() {
             </div>
 
             {/* Formulario comercial */}
-            <div className="min-w-0 rounded-xl border border-landing-line/[0.08] bg-landing-surface/80 p-4 shadow-lg shadow-black/10 sm:p-6">
+            <div className="min-w-0 rounded-xl border border-landing-line/[0.08] bg-landing-surface/80 p-4 shadow-sm shadow-slate-900/5 dark:shadow-lg dark:shadow-black/10 sm:p-6">
 
               <div className="mb-4 border-b border-landing-line/[0.08] pb-3">
 
