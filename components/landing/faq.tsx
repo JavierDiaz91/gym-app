@@ -1,7 +1,7 @@
 import { ChevronDown } from "lucide-react"
 
 const questions = [
-  { question: "¿Para quién está pensada Kivra?", answer: "Kivra está diseñada para la gestión de gimnasios y sus equipos. Si sos entrenador independiente o tenés un estudio de entrenamiento, podemos evaluar una configuración acorde a tu actividad." },
+  { question: "¿Para quién está pensada Kivra?", answer: "Kivra está diseñada para gimnasios y centros de entrenamiento. Si sos entrenador independiente, tenés un centro de entrenamiento funcional o un estudio fitness, podemos evaluar una configuración según tu actividad." },
   { question: "¿Necesito instalar algún programa?", answer: "No. Kivra funciona desde el navegador con conexión a internet, tanto en computadora como en tablet o celular." },
   { question: "¿Puedo elegir los módulos que necesito?", answer: "Sí, la plataforma permite configurar módulos y accesos según cada gimnasio. Durante la demo definimos qué funcionalidades corresponden a tu operación." },
   { question: "¿Cómo funcionan los cobros con Mercado Pago?", answer: "El gimnasio puede vincular su cuenta de Mercado Pago para gestionar cobros con Checkout Pro. La plataforma registra la confirmación de los pagos integrados." },

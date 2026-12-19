@@ -61,25 +61,25 @@ export function Hero({ images }: HeroProps) {
 
             </div>
 
-            <h1 className="text-[clamp(2.25rem,4.2vw,4.5rem)] font-semibold leading-[1.06] tracking-[-0.055em]">
+            <h1 className="text-[clamp(2rem,3.45vw,3.65rem)] font-semibold leading-[1.06] tracking-[-0.055em]">
 
-              Tu negocio.
+              Gestión inteligente para
 
               <span className="block bg-gradient-to-r from-sky-400 via-cyan-300 to-[#00d5d0] bg-clip-text text-transparent">
-                Todo conectado.
+                gimnasios y centros de entrenamiento.
               </span>
 
             </h1>
 
             <p className="mx-auto mt-4 max-w-xl text-base leading-relaxed text-slate-300 sm:text-lg lg:mx-0">
 
-              Gestioná alumnos, cobros, entrenamientos y clases desde una sola plataforma.
+              Gestioná alumnos, membresías, entrenamientos, reservas y cobros desde una sola plataforma.
 
             </p>
 
             <p className="mt-2 text-sm leading-relaxed text-slate-400">
 
-              Para gimnasios, entrenadores y centros de entrenamiento.
+              Para gimnasios, entrenadores personales, centros de entrenamiento funcional y estudios fitness.
 
             </p>
 
