@@ -1,6 +1,6 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import { attendanceToday, shiftAttendanceDate, validAttendanceFilter, attendanceCsv } from "../lib/attendance-management.ts";
+import { attendanceToday, shiftAttendanceDate, validAttendanceFilter, attendanceCsv, attendanceSearchTerm } from "../lib/attendance-management.ts";
 
 test("attendance day follows Argentine local midnight", () => {
   assert.equal(attendanceToday(new Date("2026-12-19T02:59:59Z")), "2026-12-18");
@@ -39,4 +39,12 @@ test("CSV preserves local Excel separators, accents, quotes and neutralizes form
   assert.ok(csv.includes('"123";"María ""Paz""; Díaz";"18/12/2026";"07:30:00";"Registrado"'));
   assert.ok(csv.includes('"\'=SUM(A1:A2)"'));
   assert.ok(csv.includes('"\'  +123"'));
+});
+
+test("numeric searches require an exact ID or DNI; text permits partial matches", () => {
+  assert.deepEqual(attendanceSearchTerm(" 10 "), { term: "10", allowPartial: false });
+  assert.deepEqual(attendanceSearchTerm("12345678"), { term: "12345678", allowPartial: false });
+  assert.deepEqual(attendanceSearchTerm(" Lucía "), { term: "lucía", allowPartial: true });
+  assert.deepEqual(attendanceSearchTerm("10@Example.com"), { term: "10@example.com", allowPartial: true });
+  assert.deepEqual(attendanceSearchTerm(" "), { term: "", allowPartial: false });
 });

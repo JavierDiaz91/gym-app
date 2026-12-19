@@ -43,3 +43,9 @@ export function attendanceCsv(rows: AttendanceRow[]): string {
     ...rows.map(r => [r.memberId, r.name, r.date, r.time, "Registrado"])]
     .map(row => row.map(escape).join(";")).join("\r\n");
 }
+
+// Numeric input identifies a member by exact ID or DNI, never by partial email/name.
+export function attendanceSearchTerm(query: string): { term: string; allowPartial: boolean } {
+  const term = query.trim().toLowerCase();
+  return { term, allowPartial: term !== "" && !/^\d+$/.test(term) };
+}

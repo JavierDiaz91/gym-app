@@ -2,7 +2,7 @@
 
 import { getSession } from "@/app/actions";
 import { sql } from "@/lib/db";
-import { attendanceToday, validAttendanceFilter, ATTENDANCE_EXPORT_LIMIT, ATTENDANCE_PAGE_SIZES, attendanceCsv, type AttendanceFilter, type AttendanceMember, type AttendanceRow, type AttendanceHistory } from "@/lib/attendance-management";
+import { attendanceToday, attendanceSearchTerm, validAttendanceFilter, ATTENDANCE_EXPORT_LIMIT, ATTENDANCE_PAGE_SIZES, attendanceCsv, type AttendanceFilter, type AttendanceMember, type AttendanceRow, type AttendanceHistory } from "@/lib/attendance-management";
 
 async function attendanceGym() {
   const session = await getSession();
@@ -22,16 +22,18 @@ export async function searchAttendanceMembers(query: string): Promise<
     const gymId = await attendanceGym();
     if (typeof query !== "string" || !query.trim() || query.length > 120)
       return { success: false, error: "Ingresá un nombre, DNI, email o ID válido." };
-    const term = query.trim().toLowerCase();
+    const { term, allowPartial } = attendanceSearchTerm(query);
     const rows = await sql`
       SELECT m.id, concat_ws(' ', m.first_name, m.last_name) AS name,
         COALESCE(NULLIF(m.email, ''), u.email, '') AS email, COALESCE(m.dni, '') AS dni, m.status
       FROM public.members m LEFT JOIN public.users u ON u.id = m.user_id
       WHERE m.gym_id = ${gymId} AND (
         m.id::text = ${term} OR lower(COALESCE(m.dni, '')) = ${term}
-        OR strpos(lower(concat_ws(' ', m.first_name, m.last_name)), ${term}) > 0
-        OR strpos(lower(COALESCE(m.email, '')), ${term}) > 0
-        OR strpos(lower(COALESCE(u.email, '')), ${term}) > 0
+        OR (${allowPartial}::boolean AND (
+          strpos(lower(concat_ws(' ', m.first_name, m.last_name)), ${term}) > 0
+          OR strpos(lower(COALESCE(m.email, '')), ${term}) > 0
+          OR strpos(lower(COALESCE(u.email, '')), ${term}) > 0
+        ))
       )
       ORDER BY CASE WHEN m.id::text = ${term} OR lower(COALESCE(m.dni, '')) = ${term} THEN 0 ELSE 1 END,
         m.first_name, m.last_name, m.id LIMIT 26
@@ -48,7 +50,7 @@ export async function searchAttendanceMembers(query: string): Promise<
 // check_in is stored as a UTC timestamp without timezone (existing dashboard convention).
 // Use local date bounds transformed to UTC; keep the indexed check_in on the left.
 function historyQueries(gymId: number | string, filter: AttendanceFilter) {
-  const term = filter.query.trim().toLowerCase();
+  const { term, allowPartial } = attendanceSearchTerm(filter.query);
   const count = () => sql`
     SELECT count(*) AS total
     FROM public.attendance a JOIN public.members m ON m.id = a.member_id
@@ -57,8 +59,11 @@ function historyQueries(gymId: number | string, filter: AttendanceFilter) {
       AND a.check_in >= (${filter.from}::date::timestamp AT TIME ZONE 'America/Argentina/Buenos_Aires' AT TIME ZONE 'UTC')
       AND a.check_in < ((${filter.to}::date + 1)::timestamp AT TIME ZONE 'America/Argentina/Buenos_Aires' AT TIME ZONE 'UTC')
       AND (${term} = '' OR m.id::text = ${term} OR lower(COALESCE(m.dni, '')) = ${term}
-        OR strpos(lower(concat_ws(' ', m.first_name, m.last_name)), ${term}) > 0
-        OR strpos(lower(COALESCE(m.email, '')), ${term}) > 0 OR strpos(lower(COALESCE(u.email, '')), ${term}) > 0)
+        OR (${allowPartial}::boolean AND (
+          strpos(lower(concat_ws(' ', m.first_name, m.last_name)), ${term}) > 0
+          OR strpos(lower(COALESCE(m.email, '')), ${term}) > 0
+          OR strpos(lower(COALESCE(u.email, '')), ${term}) > 0
+        )))
   `;
   const rows = (limit: number, offset: number) => sql`
     SELECT a.id::text AS id, m.id AS member_id, concat_ws(' ', m.first_name, m.last_name) AS name,
@@ -70,8 +75,11 @@ function historyQueries(gymId: number | string, filter: AttendanceFilter) {
       AND a.check_in >= (${filter.from}::date::timestamp AT TIME ZONE 'America/Argentina/Buenos_Aires' AT TIME ZONE 'UTC')
       AND a.check_in < ((${filter.to}::date + 1)::timestamp AT TIME ZONE 'America/Argentina/Buenos_Aires' AT TIME ZONE 'UTC')
       AND (${term} = '' OR m.id::text = ${term} OR lower(COALESCE(m.dni, '')) = ${term}
-        OR strpos(lower(concat_ws(' ', m.first_name, m.last_name)), ${term}) > 0
-        OR strpos(lower(COALESCE(m.email, '')), ${term}) > 0 OR strpos(lower(COALESCE(u.email, '')), ${term}) > 0)
+        OR (${allowPartial}::boolean AND (
+          strpos(lower(concat_ws(' ', m.first_name, m.last_name)), ${term}) > 0
+          OR strpos(lower(COALESCE(m.email, '')), ${term}) > 0
+          OR strpos(lower(COALESCE(u.email, '')), ${term}) > 0
+        )))
     ORDER BY a.check_in DESC, a.id DESC LIMIT ${limit} OFFSET ${offset}
   `;
   return { count, rows };
