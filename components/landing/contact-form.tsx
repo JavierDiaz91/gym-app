@@ -12,7 +12,7 @@ import {
   AlertCircle,
 } from "lucide-react"
 
-const businessTypes = ["Gimnasio / centro de entrenamiento", "Entrenador personal", "Estudio / actividades grupales", "Otro"] as const
+const businessTypes = ["Gimnasio", "Entrenador personal", "Centro de entrenamiento funcional", "Estudio / actividades grupales", "Otro centro de entrenamiento", "Otro"] as const
 
 const initialForm = {
   businessType: "",
