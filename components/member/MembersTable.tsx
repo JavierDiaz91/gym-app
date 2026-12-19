@@ -11,6 +11,7 @@ import {
   UserCheck,
   Wallet,
   CreditCard,
+  CalendarX,
   ArrowRight,
   ChevronLeft,
   ChevronRight,
@@ -29,6 +30,7 @@ import {
   TableRow,
 } from "@/components/ui/table";
 import type { Member } from "@/app/types/member";
+import { getMemberMembershipOverview, hasPendingMembershipPayment, membershipPaymentLabel } from "@/lib/member-membership-overview";
 
 const PAGE_SIZES = [10, 25, 50, 100, 0];
 
@@ -54,23 +56,48 @@ function MemberStatusBadge({ status }: { status: Member["status"] }) {
   );
 }
 
-function PaymentPendingBadge() {
+function formatDate(value: Member["subscription_end"]) {
+  if (!value) return "—";
+  const date = new Date(value);
+  return Number.isNaN(date.getTime()) ? "—" : date.toLocaleDateString("es-AR", { timeZone: "UTC" });
+}
+
+function MembershipSummary({ member }: { member: Member }) {
+  const { kind, period, upcoming } = getMemberMembershipOverview(member);
+  if (!period) return <p className="text-muted-foreground">Sin membresía</p>;
+
+  const state = kind === "expired"
+    ? { label: "Vencida", tone: "border-red-500/25 bg-red-500/10 text-red-700 dark:text-red-400" }
+    : kind === "scheduled"
+      ? { label: "Programada", tone: "border-primary/25 bg-primary/10 text-primary" }
+      : period.payment_status === "paid"
+        ? { label: "Vigente", tone: "border-emerald-500/25 bg-emerald-500/10 text-emerald-700 dark:text-emerald-400" }
+        : { label: period.payment_status === "pending" ? "Pago pendiente" : "Pago sin confirmar", tone: "border-amber-500/25 bg-amber-500/10 text-amber-700 dark:text-amber-400" };
+
   return (
-    <Badge
-      variant="outline"
-      className="border-amber-500/30 bg-amber-500/10 text-amber-700 dark:text-amber-400"
-    >
-      Pago pendiente
-    </Badge>
+    <div className="space-y-1">
+      <p className="break-words">{period.plan_name}</p>
+      <Badge variant="outline" className={state.tone}>{state.label}</Badge>
+      {kind !== "current" && (
+        <p className="text-xs text-muted-foreground">{membershipPaymentLabel(period.payment_status)}</p>
+      )}
+      {upcoming && kind !== "scheduled" && (
+        <p className="text-xs text-muted-foreground">
+          Próxima: {formatDate(upcoming.start_date)} · {membershipPaymentLabel(upcoming.payment_status)}
+        </p>
+      )}
+      {kind === "scheduled" && <p className="text-xs text-muted-foreground">Inicio: {formatDate(period.start_date)}</p>}
+    </div>
   );
 }
 
-function formatDate(value: Member["subscription_end"]) {
-  return value
-    ? new Date(value).toLocaleDateString("es-AR", {
-        timeZone: "UTC",
-      })
-    : "—";
+function MembershipEnd({ member }: { member: Member }) {
+  const { kind, period } = getMemberMembershipOverview(member);
+  return (
+    <span className={kind === "expired" ? "text-red-700 dark:text-red-400" : undefined}>
+      {formatDate(period?.end_date)}
+    </span>
+  );
 }
 
 export function MembersTable({ members }: { members: Member[] }) {
@@ -90,12 +117,17 @@ export function MembersTable({ members }: { members: Member[] }) {
       searchTerm.trim().toLowerCase()
     );
 
+    const overview = getMemberMembershipOverview(member);
     const matchesFilter =
       filter === "all" ||
       (filter === "pending"
-        ? member.subscription_payment_status === "pending"
+        ? hasPendingMembershipPayment(member)
         : filter === "no-plan"
-        ? !member.plan_name
+        ? overview.kind === "none"
+        : filter === "expired"
+        ? overview.kind === "expired"
+        : filter === "scheduled"
+        ? Boolean(overview.upcoming)
         : member.status === filter);
 
     return matchesSearch && matchesFilter;
@@ -148,15 +180,19 @@ export function MembersTable({ members }: { members: Member[] }) {
     },
     {
       label: "Pago pendiente",
-      count: members.filter(
-        (m) => m.subscription_payment_status === "pending"
-      ).length,
+      count: members.filter(hasPendingMembershipPayment).length,
       Icon: Wallet,
       tone: "text-warning bg-warning/10",
     },
     {
+      label: "Membresías vencidas",
+      count: members.filter((m) => getMemberMembershipOverview(m).kind === "expired").length,
+      Icon: CalendarX,
+      tone: "text-destructive bg-destructive/10",
+    },
+    {
       label: "Sin membresía",
-      count: members.filter((m) => !m.plan_name).length,
+      count: members.filter((m) => getMemberMembershipOverview(m).kind === "none").length,
       Icon: CreditCard,
       tone: "text-purple bg-purple/10",
     },
@@ -165,7 +201,7 @@ export function MembersTable({ members }: { members: Member[] }) {
   return (
     <div className="space-y-4">
       {/* Indicadores generales */}
-      <div className="grid grid-cols-2 gap-3 xl:grid-cols-4">
+      <div className="grid grid-cols-2 gap-3 md:grid-cols-3 xl:grid-cols-5">
         {indicators.map(({ label, count, Icon, tone }) => (
           <div
             key={label}
@@ -216,6 +252,8 @@ export function MembersTable({ members }: { members: Member[] }) {
               <option value="active">Activos</option>
               <option value="suspended">Suspendidos</option>
               <option value="pending">Pago pendiente</option>
+              <option value="expired">Membresías vencidas</option>
+              <option value="scheduled">Con renovación programada</option>
               <option value="no-plan">Sin membresía</option>
             </select>
 
@@ -307,13 +345,7 @@ export function MembersTable({ members }: { members: Member[] }) {
                   </TableCell>
 
                   <TableCell>
-                    <div className="space-y-1">
-                      <p>{member.plan_name ?? "Sin membresía"}</p>
-
-                      {member.plan_name &&
-                        member.subscription_payment_status ===
-                          "pending" && <PaymentPendingBadge />}
-                    </div>
+                    <MembershipSummary member={member} />
                   </TableCell>
 
                   <TableCell>
@@ -321,7 +353,7 @@ export function MembersTable({ members }: { members: Member[] }) {
                   </TableCell>
 
                   <TableCell>
-                    {formatDate(member.subscription_end)}
+                    <MembershipEnd member={member} />
                   </TableCell>
 
                   <TableCell className="text-right">
@@ -360,9 +392,7 @@ export function MembersTable({ members }: { members: Member[] }) {
                     ID: {member.id}
                   </p>
 
-                  <p className="mt-1 text-xs text-muted-foreground">
-                    {member.plan_name ?? "Sin membresía"}
-                  </p>
+                  <div className="mt-1 text-xs"><MembershipSummary member={member} /></div>
                 </div>
 
                 <MemberStatusBadge status={member.status} />
@@ -390,11 +420,8 @@ export function MembersTable({ members }: { members: Member[] }) {
                 </span>
 
                 <span className="font-medium">
-                  {formatDate(member.subscription_end)}
+                  <MembershipEnd member={member} />
                 </span>
-
-                {member.subscription_payment_status ===
-                  "pending" && <PaymentPendingBadge />}
               </div>
 
               <div className="flex justify-end border-t pt-2">
