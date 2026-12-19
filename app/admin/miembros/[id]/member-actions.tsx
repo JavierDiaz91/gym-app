@@ -208,7 +208,11 @@ export function MemberActions({ member, memberships: initialMemberships = [], se
       </Dialog>
 
       {/* La renovación es una operación independiente de la edición del socio. */}
-      <Dialog open={isRenewOpen} onOpenChange={setIsRenewOpen}>
+      {member.upcoming_membership ? (
+        <span className="inline-flex items-center gap-1.5 rounded-lg border border-primary/25 bg-primary/5 px-3 py-2 text-xs font-medium text-primary">
+          <CreditCard className="size-4"/> Renovación ya programada
+        </span>
+      ) : <Dialog open={isRenewOpen} onOpenChange={setIsRenewOpen}>
         <DialogTrigger asChild>
           <Button variant="outline" size="sm" className="gap-1.5">
             <CreditCard className="w-4 h-4" /> Renovar membresía
@@ -262,7 +266,7 @@ export function MemberActions({ member, memberships: initialMemberships = [], se
             </DialogFooter>
           </form>
         </DialogContent>
-      </Dialog>
+      </Dialog>}
 
       </>}
       {section === "administrative" && <>
