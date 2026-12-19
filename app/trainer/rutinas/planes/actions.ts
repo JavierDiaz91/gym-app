@@ -34,15 +34,67 @@ async function trainerContext(moduleCode: 'training' | 'categories' = 'training'
 export async function listTrainingPlans() {
   const { gymId, trainerId } = await trainerContext();
   const plans = await sql`
-    SELECT id, title, description, duration_weeks, status, version, created_at
-    FROM training_plans
-    WHERE gym_id = ${gymId} AND trainer_id = ${trainerId}
-    ORDER BY created_at DESC, id DESC
+    SELECT p.id, p.title, p.description, p.duration_weeks, p.status, p.version, p.updated_at,
+      (SELECT COUNT(DISTINCT mp.member_id) FROM member_training_plans mp
+        WHERE mp.source_plan_id = p.id AND mp.gym_id = p.gym_id AND mp.trainer_id = p.trainer_id
+          AND mp.status IN ('scheduled', 'active')) AS assigned_members,
+      NOT EXISTS (SELECT 1 FROM member_training_plans mp WHERE mp.source_plan_id = p.id)
+        AND NOT EXISTS (SELECT 1 FROM training_plans child WHERE child.source_plan_id = p.id) AS unreferenced
+    FROM training_plans p
+    WHERE p.gym_id = ${gymId} AND p.trainer_id = ${trainerId}
+    ORDER BY p.updated_at DESC, p.id DESC
   `;
   return plans.map((p) => ({
     id: Number(p.id), title: String(p.title), description: String(p.description || ""),
     durationWeeks: Number(p.duration_weeks), status: String(p.status), version: Number(p.version),
+    updatedAt: new Date(p.updated_at).toISOString(), assignedMembers: Number(p.assigned_members),
+    canDelete: p.status === "draft" && p.unreferenced === true,
   }));
+}
+
+export async function setTrainingPlanArchived(id: number, archived: boolean) {
+  try {
+    if (!Number.isSafeInteger(id) || id <= 0 || typeof archived !== "boolean")
+      return { success: false, error: "Rutina inválida." };
+    const { gymId, trainerId } = await trainerContext();
+    const from = archived ? "published" : "archived";
+    const to = archived ? "archived" : "published";
+    const rows = await sql`
+      UPDATE training_plans SET status = ${to}, updated_at = NOW()
+      WHERE id = ${id} AND gym_id = ${gymId} AND trainer_id = ${trainerId}
+        AND status = ${from}
+      RETURNING id
+    `;
+    if (!rows.length) return { success: false, error: "La rutina no está disponible para esta acción." };
+    revalidatePath("/trainer/rutinas/planes");
+    revalidatePath("/trainer/rutinas/planes/" + id);
+    revalidatePath("/trainer/alumnos");
+    revalidatePath("/trainer/asignar-masivo");
+    return { success: true };
+  } catch { return { success: false, error: "No se pudo cambiar el estado de la rutina." }; }
+}
+
+export async function deleteTrainingPlanDraft(id: number) {
+  try {
+    if (!Number.isSafeInteger(id) || id <= 0) return { success: false, error: "Rutina inválida." };
+    const { gymId, trainerId } = await trainerContext();
+    // Lock the parent before checking references in a fresh READ COMMITTED statement.
+    // Duplication and assignment lock the plan while creating references.
+    const [, deleted] = await sql.transaction([
+      sql`SELECT id FROM training_plans
+        WHERE id = ${id} AND gym_id = ${gymId} AND trainer_id = ${trainerId}
+          AND status = 'draft' FOR UPDATE`,
+      sql`DELETE FROM training_plans p
+        WHERE p.id = ${id} AND p.gym_id = ${gymId} AND p.trainer_id = ${trainerId}
+          AND p.status = 'draft'
+          AND NOT EXISTS (SELECT 1 FROM member_training_plans mp WHERE mp.source_plan_id = p.id)
+          AND NOT EXISTS (SELECT 1 FROM training_plans child WHERE child.source_plan_id = p.id)
+        RETURNING p.id`,
+    ], { isolationLevel: "ReadCommitted" });
+    if (!deleted.length) return { success: false, error: "Sólo podés eliminar borradores propios sin asignaciones ni copias vinculadas." };
+    revalidatePath("/trainer/rutinas/planes");
+    return { success: true };
+  } catch { return { success: false, error: "No se pudo eliminar el borrador." }; }
 }
 
 export async function createTrainingPlan(input: PlanInput): Promise<{ success: boolean; error?: string; id?: number }> {
@@ -142,23 +194,30 @@ function validDraft(draft: PlanDraft, weeks: number) {
 export async function getTrainingPlan(id: number) {
   const { gymId, trainerId } = await trainerContext();
   const rows = await sql`
-    SELECT id, title, duration_weeks, status, draft_jsonb
+    SELECT id, title, description, duration_weeks, status, draft_jsonb
     FROM training_plans WHERE id = ${id} AND gym_id = ${gymId} AND trainer_id = ${trainerId}
     LIMIT 1
   `;
   if (!rows.length) throw new Error("Plan no encontrado");
   return { id: Number(rows[0].id), title: String(rows[0].title), durationWeeks: Number(rows[0].duration_weeks),
-    status: String(rows[0].status), draft: rows[0].draft_jsonb as PlanDraft };
+    status: String(rows[0].status), description: String(rows[0].description || ""), draft: rows[0].draft_jsonb as PlanDraft };
 }
-export async function saveTrainingPlanDraft(id: number, draft: PlanDraft) {
+export async function saveTrainingPlanDraft(id: number, draft: PlanDraft, details?: { title: string; description: string }) {
   try {
     const { gymId, trainerId } = await trainerContext();
     const rows = await sql`SELECT duration_weeks FROM training_plans WHERE id = ${id}
       AND gym_id = ${gymId} AND trainer_id = ${trainerId} AND status = 'draft' LIMIT 1`;
     if (!rows.length) return { success: false, error: "Sólo se editan borradores propios" };
     if (!validDraft(draft, Number(rows[0].duration_weeks))) return { success: false, error: "Plan inválido" };
-    await sql`UPDATE training_plans SET draft_jsonb = ${JSON.stringify(draft)}::jsonb, updated_at = NOW()
-      WHERE id = ${id} AND gym_id = ${gymId} AND trainer_id = ${trainerId} AND status = 'draft'`;
+    if (details && (typeof details.title !== "string" || typeof details.description !== "string" ||
+        !details.title.trim() || details.title.trim().length > 150 || details.description.trim().length > 2000))
+      return { success: false, error: "Nombre o descripción inválidos." };
+    const updated = await sql`UPDATE training_plans SET draft_jsonb = ${JSON.stringify(draft)}::jsonb,
+      title = COALESCE(${details?.title.trim() ?? null}::text, title),
+      description = COALESCE(${details?.description.trim() ?? null}::text, description), updated_at = NOW()
+      WHERE id = ${id} AND gym_id = ${gymId} AND trainer_id = ${trainerId} AND status = 'draft'
+      RETURNING id`;
+    if (!updated.length) return { success: false, error: "La rutina ya no es un borrador editable." };
     revalidatePath("/trainer/rutinas/planes");
     return { success: true };
   } catch { return { success: false, error: "No se pudo guardar" }; }
@@ -173,8 +232,11 @@ export async function publishTrainingPlan(id: number) {
     if (!validDraft(draft, Number(rows[0].duration_weeks)) || draft.days.length === 0 ||
         draft.days.every((d) => d.blocks.every((b) => b.items.length === 0)))
       return { success: false, error: "Agregá al menos un ejercicio antes de publicar" };
-    await sql`UPDATE training_plans SET status = 'published', updated_at = NOW()
-      WHERE id = ${id} AND gym_id = ${gymId} AND trainer_id = ${trainerId} AND status = 'draft'`;
+    const published = await sql`UPDATE training_plans SET status = 'published', updated_at = NOW()
+      WHERE id = ${id} AND gym_id = ${gymId} AND trainer_id = ${trainerId} AND status = 'draft'
+        AND draft_jsonb = ${JSON.stringify(draft)}::jsonb
+      RETURNING id`;
+    if (!published.length) return { success: false, error: "La rutina cambió. Guardá y volvé a intentar." };
     revalidatePath("/trainer/rutinas/planes");
     return { success: true };
   } catch { return { success: false, error: "No se pudo publicar" }; }
@@ -183,10 +245,19 @@ export async function duplicateTrainingPlan(id: number) {
   try {
     const { gymId, trainerId } = await trainerContext();
     const rows = await sql`
-      INSERT INTO training_plans (gym_id, trainer_id, title, description, duration_weeks, draft_jsonb, source_plan_id, version)
-      SELECT gym_id, trainer_id, title || ' (copia)', description, duration_weeks, draft_jsonb, id, version + 1
-      FROM training_plans WHERE id = ${id} AND gym_id = ${gymId} AND trainer_id = ${trainerId}
-      RETURNING id`;
+      WITH source AS (
+        SELECT * FROM training_plans WHERE id = ${id} AND gym_id = ${gymId}
+          AND trainer_id = ${trainerId} FOR SHARE
+      ), copied AS (
+        INSERT INTO training_plans (gym_id, trainer_id, title, description, duration_weeks, draft_jsonb, source_plan_id, version)
+        SELECT gym_id, trainer_id, left(title, 142) || ' (copia)', description, duration_weeks, draft_jsonb, id, version + 1
+        FROM source RETURNING id
+      ), categories AS (
+        INSERT INTO training_plan_categories (plan_id, category_id)
+        SELECT copied.id, pc.category_id FROM copied CROSS JOIN training_plan_categories pc
+        WHERE pc.plan_id = ${id} RETURNING plan_id
+      )
+      SELECT id FROM copied`;
     if (!rows.length) return { success: false, error: "Plan no encontrado" };
     revalidatePath("/trainer/rutinas/planes");
     return { success: true, id: Number(rows[0].id) };
@@ -216,10 +287,25 @@ export async function assignTrainingPlan(planId: number, memberId: number, custo
     if (existing.length) return { success: false, error: "El alumno ya tiene este plan activo. No se creó otra asignación." };
     const snapshot = customization ?? (plans[0].draft_jsonb as PlanDraft);
     if (!validDraft(snapshot, Number(plans[0].duration_weeks))) return { success: false, error: "Personalización inválida" };
-    await sql`INSERT INTO member_training_plans
-      (gym_id, member_id, trainer_id, source_plan_id, source_version, start_date, snapshot_jsonb)
-      VALUES (${gymId}, ${memberId}, ${trainerId}, ${planId}, ${Number(plans[0].version)},
-      (date_trunc('month', (NOW() AT TIME ZONE 'America/Argentina/Buenos_Aires') + INTERVAL '1 month'))::date, ${JSON.stringify(snapshot)}::jsonb)`;
+    const assigned = await sql`
+      WITH source AS (
+        SELECT id, version FROM training_plans
+        WHERE id = ${planId} AND gym_id = ${gymId} AND trainer_id = ${trainerId}
+          AND status = 'published' AND version = ${Number(plans[0].version)}
+        FOR SHARE
+      )
+      INSERT INTO member_training_plans
+        (gym_id, member_id, trainer_id, source_plan_id, source_version, start_date, snapshot_jsonb)
+      SELECT ${gymId}, ${memberId}, ${trainerId}, source.id, source.version,
+        (date_trunc('month', (NOW() AT TIME ZONE 'America/Argentina/Buenos_Aires') + INTERVAL '1 month'))::date,
+        ${JSON.stringify(snapshot)}::jsonb FROM source
+      WHERE NOT EXISTS (
+        SELECT 1 FROM member_training_plans mp WHERE mp.gym_id = ${gymId} AND mp.trainer_id = ${trainerId}
+          AND mp.member_id = ${memberId} AND mp.source_plan_id = source.id AND mp.status = 'active'
+      )
+      RETURNING id`;
+    if (!assigned.length) return { success: false, error: "La rutina ya no está disponible o el alumno ya la tiene asignada." };
+    revalidatePath("/trainer/rutinas/planes");
     revalidatePath("/miembro/rutina");
     return { success: true };
   } catch { return { success: false, error: "No se pudo asignar" }; }
