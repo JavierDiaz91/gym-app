@@ -18,7 +18,7 @@ export function CTA() {
   return (
     <section
       id="contacto"
-      className="relative isolate scroll-mt-24 overflow-hidden border-t border-white/[0.06] bg-[#081522] py-9 text-white sm:py-12 lg:py-14"
+      className="relative isolate scroll-mt-24 overflow-hidden border-t border-landing-line/[0.06] bg-landing-section py-9 text-landing-ink sm:py-12 lg:py-14"
     >
 
       {/* Iluminación ambiental */}
@@ -26,18 +26,18 @@ export function CTA() {
         aria-hidden="true"
         className="pointer-events-none absolute inset-0 -z-10 overflow-hidden"
       >
-        <div className="absolute -left-32 top-0 size-80 rounded-full bg-[#00d5d0]/[0.06] blur-[120px]" />
+        <div className="absolute -left-32 top-0 size-80 rounded-full bg-[#00d5d0]/[0.025] dark:bg-[#00d5d0]/[0.06] blur-[120px]" />
 
-        <div className="absolute -right-32 bottom-0 size-80 rounded-full bg-blue-600/[0.08] blur-[120px]" />
+        <div className="absolute -right-32 bottom-0 size-80 rounded-full bg-blue-600/[0.025] dark:bg-blue-600/[0.08] blur-[120px]" />
       </div>
 
       <div className="mx-auto max-w-[1440px] px-4 sm:px-6 lg:px-10">
 
-        <div className="relative overflow-hidden rounded-2xl border border-[#00d5d0]/15 bg-gradient-to-br from-[#0d2430] via-[#0d2030] to-[#091522] p-4 shadow-lg shadow-black/15 sm:p-6 lg:p-8">
+        <div className="relative overflow-hidden rounded-2xl border border-[#00d5d0]/15 bg-gradient-to-br from-landing-highlight via-landing-gradient-mid to-landing-gradient-end p-4 shadow-sm shadow-slate-900/5 dark:shadow-lg dark:shadow-black/15 sm:p-6 lg:p-8">
 
           <div
             aria-hidden="true"
-            className="pointer-events-none absolute -left-24 top-0 size-80 rounded-full bg-[#00d5d0]/[0.07] blur-[100px]"
+            className="pointer-events-none absolute -left-24 top-0 size-80 rounded-full bg-[#00d5d0]/[0.025] dark:bg-[#00d5d0]/[0.07] blur-[100px]"
           />
 
           <div className="relative grid min-w-0 items-center gap-6 lg:grid-cols-[0.9fr_1.1fr] lg:gap-8">
@@ -51,13 +51,13 @@ export function CTA() {
 
                   <MessageCircle
                     aria-hidden="true"
-                    className="size-5 text-[#00d5d0]"
+                    className="size-5 text-landing-brand"
                     strokeWidth={1.7}
                   />
 
                 </div>
 
-                <p className="text-[11px] font-semibold uppercase tracking-[0.14em] text-[#00d5d0]">
+                <p className="text-[11px] font-semibold uppercase tracking-[0.14em] text-landing-brand">
                   Hablemos de tu proyecto
                 </p>
 
@@ -67,13 +67,13 @@ export function CTA() {
 
                 Hagamos crecer tu negocio
 
-                <span className="block bg-gradient-to-r from-sky-400 to-[#00d5d0] bg-clip-text text-transparent">
+                <span className="block bg-gradient-to-r from-landing-gradient-blue to-landing-brand bg-clip-text text-transparent">
                   con Kivra.
                 </span>
 
               </h2>
 
-              <p className="mt-3 max-w-xl text-sm leading-relaxed text-slate-400 sm:text-base">
+              <p className="mt-3 max-w-xl text-sm leading-relaxed text-landing-muted sm:text-base">
                 Descubrí cómo Kivra puede ayudarte a
                 simplificar tu gestión, conectar a tu equipo
                 y mejorar la experiencia de tus alumnos.
@@ -90,11 +90,11 @@ export function CTA() {
 
                     <CheckCircle2
                       aria-hidden="true"
-                      className="mt-0.5 size-4 shrink-0 text-[#00d5d0]"
+                      className="mt-0.5 size-4 shrink-0 text-landing-brand"
                       strokeWidth={1.7}
                     />
 
-                    <span className="text-sm leading-relaxed text-slate-300">
+                    <span className="text-sm leading-relaxed text-landing-copy">
                       {item}
                     </span>
 
@@ -104,7 +104,7 @@ export function CTA() {
               </ul>
 
               {/* Demostración */}
-              <div className="mt-5 rounded-xl border border-white/[0.08] bg-[#071320]/50 p-4">
+              <div className="mt-5 rounded-xl border border-landing-line/[0.08] bg-landing-surface/50 p-4">
 
                 <div className="flex items-start gap-3">
 
@@ -112,7 +112,7 @@ export function CTA() {
 
                     <MonitorPlay
                       aria-hidden="true"
-                      className="size-5 text-[#00d5d0]"
+                      className="size-5 text-landing-brand"
                       strokeWidth={1.7}
                     />
 
@@ -120,11 +120,11 @@ export function CTA() {
 
                   <div className="min-w-0">
 
-                    <h3 className="text-sm font-semibold text-white sm:text-base">
+                    <h3 className="text-sm font-semibold text-landing-ink sm:text-base">
                       Conocé Kivra en acción
                     </h3>
 
-                    <p className="mt-1.5 text-sm leading-relaxed text-slate-400">
+                    <p className="mt-1.5 text-sm leading-relaxed text-landing-muted">
                       Te mostramos cómo funciona la plataforma
                       y resolvemos tus consultas.
                     </p>
@@ -138,19 +138,19 @@ export function CTA() {
             </div>
 
             {/* Formulario comercial */}
-            <div className="min-w-0 rounded-xl border border-white/[0.08] bg-[#071320]/80 p-4 shadow-lg shadow-black/10 sm:p-6">
+            <div className="min-w-0 rounded-xl border border-landing-line/[0.08] bg-landing-surface/80 p-4 shadow-sm shadow-slate-900/5 dark:shadow-lg dark:shadow-black/10 sm:p-6">
 
-              <div className="mb-4 border-b border-white/[0.08] pb-3">
+              <div className="mb-4 border-b border-landing-line/[0.08] pb-3">
 
-                <p className="text-[11px] font-semibold uppercase tracking-[0.14em] text-[#00d5d0]">
+                <p className="text-[11px] font-semibold uppercase tracking-[0.14em] text-landing-brand">
                   Contacto comercial
                 </p>
 
-                <h3 className="mt-2 text-2xl font-semibold tracking-[-0.03em] text-white sm:text-3xl">
+                <h3 className="mt-2 text-2xl font-semibold tracking-[-0.03em] text-landing-ink sm:text-3xl">
                   Solicitá una demo
                 </h3>
 
-                <p className="mt-2 text-sm leading-relaxed text-slate-400">
+                <p className="mt-2 text-sm leading-relaxed text-landing-muted">
                   Completá tus datos y nos pondremos en
                   contacto con vos para conocer tu actividad.
                 </p>

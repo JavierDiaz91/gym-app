@@ -533,14 +533,17 @@ export async function getMembers(query: string = ""): Promise<Member[]> {
         mp.name AS plan_name,
         s.status AS subscription_status,
         s.payment_status AS subscription_payment_status,
-        s.end_date AS subscription_end
+        s.start_date AS subscription_start,
+        s.end_date AS subscription_end,
+        prior_period.period AS previous_membership,
+        upcoming.period AS upcoming_membership
       FROM members m
       LEFT JOIN LATERAL (
         SELECT sub.plan_id, sub.status, sub.payment_status, sub.start_date, sub.end_date
         FROM subscriptions sub
         WHERE sub.member_id = m.id
           AND sub.start_date <= public.kivra_today()
-AND sub.end_date > public.kivra_today()
+          AND sub.end_date > public.kivra_today()
           AND sub.status IN ('active', 'scheduled')
         ORDER BY CASE WHEN sub.payment_status = 'paid' THEN 0 ELSE 1 END,
                  sub.start_date DESC, sub.id DESC
@@ -548,6 +551,33 @@ AND sub.end_date > public.kivra_today()
       ) s ON TRUE
       LEFT JOIN membership_plans mp
         ON s.plan_id = mp.id AND mp.gym_id = m.gym_id
+      LEFT JOIN LATERAL (
+        SELECT json_build_object(
+          'plan_name', p.name, 'payment_status', sub.payment_status,
+          'start_date', sub.start_date, 'end_date', sub.end_date
+        ) AS period
+        FROM subscriptions sub
+        JOIN membership_plans p ON p.id = sub.plan_id AND p.gym_id = m.gym_id
+        WHERE sub.member_id = m.id
+          AND sub.status IN ('active', 'scheduled', 'expired')
+          AND sub.end_date <= public.kivra_today()
+        ORDER BY sub.end_date DESC, sub.id DESC
+        LIMIT 1
+      ) prior_period ON TRUE
+      LEFT JOIN LATERAL (
+        SELECT json_build_object(
+          'plan_name', p.name, 'payment_status', sub.payment_status,
+          'start_date', sub.start_date, 'end_date', sub.end_date
+        ) AS period
+        FROM subscriptions sub
+        JOIN membership_plans p ON p.id = sub.plan_id AND p.gym_id = m.gym_id
+        WHERE sub.member_id = m.id
+          AND sub.status IN ('active', 'scheduled')
+          AND sub.start_date > public.kivra_today()
+          AND sub.end_date > public.kivra_today()
+        ORDER BY sub.start_date ASC, sub.id ASC
+        LIMIT 1
+      ) upcoming ON TRUE
       WHERE m.gym_id = ${session.gymId}
         AND (
           ${query === ''} OR
@@ -577,7 +607,9 @@ export async function getMemberById(id: number): Promise<Member | null> {
         s.status AS subscription_status,
         s.payment_status AS subscription_payment_status,
         s.start_date AS subscription_start,
-        s.end_date AS subscription_end
+        s.end_date AS subscription_end,
+        prior_period.period AS previous_membership,
+        upcoming.period AS upcoming_membership
       FROM members m
       LEFT JOIN LATERAL (
         SELECT sub.plan_id, sub.status, sub.payment_status, sub.start_date, sub.end_date
@@ -592,6 +624,33 @@ export async function getMemberById(id: number): Promise<Member | null> {
       ) s ON TRUE
       LEFT JOIN membership_plans mp
         ON s.plan_id = mp.id AND mp.gym_id = m.gym_id
+      LEFT JOIN LATERAL (
+        SELECT json_build_object(
+          'plan_name', p.name, 'payment_status', sub.payment_status,
+          'start_date', sub.start_date, 'end_date', sub.end_date
+        ) AS period
+        FROM subscriptions sub
+        JOIN membership_plans p ON p.id = sub.plan_id AND p.gym_id = m.gym_id
+        WHERE sub.member_id = m.id
+          AND sub.status IN ('active', 'scheduled', 'expired')
+          AND sub.end_date <= public.kivra_today()
+        ORDER BY sub.end_date DESC, sub.id DESC
+        LIMIT 1
+      ) prior_period ON TRUE
+      LEFT JOIN LATERAL (
+        SELECT json_build_object(
+          'plan_name', p.name, 'payment_status', sub.payment_status,
+          'start_date', sub.start_date, 'end_date', sub.end_date
+        ) AS period
+        FROM subscriptions sub
+        JOIN membership_plans p ON p.id = sub.plan_id AND p.gym_id = m.gym_id
+        WHERE sub.member_id = m.id
+          AND sub.status IN ('active', 'scheduled')
+          AND sub.start_date > public.kivra_today()
+          AND sub.end_date > public.kivra_today()
+        ORDER BY sub.start_date ASC, sub.id ASC
+        LIMIT 1
+      ) upcoming ON TRUE
       WHERE m.id = ${id}
         AND m.gym_id = ${session.gymId}
     `;
@@ -3550,8 +3609,8 @@ export async function registerAttendanceAction(
   memberIdentifier: string
 ) {
   try {
-    const session = await getSession();
-    const gymId = session?.gymId;
+    const session = await requireGymAdminSession();
+    const gymId = session.gymId;
 
     if (!gymId) {
       return {
@@ -3560,12 +3619,12 @@ export async function registerAttendanceAction(
       };
     }
 
-    let cleanInput = memberIdentifier?.trim();
+    let cleanInput = typeof memberIdentifier === "string" ? memberIdentifier.trim() : "";
 
 if (!cleanInput) {
   return {
     success: false,
-    error: "Ingresá un ID, email, nombre o credencial QR del socio",
+    error: "Seleccioná un socio o escaneá su credencial QR",
   };
 }
 
@@ -3590,44 +3649,17 @@ if (cleanInput.startsWith("KIVRA:")) {
   cleanInput = String(credential.memberId);
 }
 
-const isNumber = /^\d+$/.test(cleanInput);
-const searchTerm = `%${cleanInput.toLowerCase()}%`;
-
-    // 1. Buscar al socio dentro del gimnasio.
-    // No registrar asistencia directamente en esta función.
-    if (!session || session.gymId == null) throw new Error("No autorizado");
+    // La búsqueda no registra ingresos. Sólo se aceptan IDs explícitos o QR válidos.
+    if (!/^[1-9]\d*$/.test(cleanInput) || !Number.isSafeInteger(Number(cleanInput))) {
+      return { success: false, error: "Buscá y seleccioná al socio antes de registrar su ingreso." };
+    }
     await requireModuleAccess(session, "attendance");
-    const members = isNumber
-      ? await sql`
-          SELECT
-            m.id,
-            m.first_name,
-            m.last_name
-          FROM members m
-          WHERE m.gym_id = ${gymId}
-            AND m.id = ${Number(cleanInput)}
-          LIMIT 1
-        `
-      : await sql`
-          SELECT
-            m.id,
-            m.first_name,
-            m.last_name
-          FROM members m
-          LEFT JOIN users u ON u.id = m.user_id
-          WHERE m.gym_id = ${gymId}
-            AND (
-              LOWER(m.email) = LOWER(${cleanInput})
-              OR LOWER(u.email) = LOWER(${cleanInput})
-              OR LOWER(m.first_name) LIKE ${searchTerm}
-              OR LOWER(m.last_name) LIKE ${searchTerm}
-              OR LOWER(
-                m.first_name || ' ' || m.last_name
-              ) LIKE ${searchTerm}
-            )
-          ORDER BY m.id DESC
-          LIMIT 1
-        `;
+    const members = await sql`
+      SELECT m.id, m.first_name, m.last_name
+      FROM members m
+      WHERE m.gym_id = ${gymId} AND m.id = ${Number(cleanInput)}
+      LIMIT 1
+    `;
 
     if (members.length === 0) {
       return {
@@ -3680,6 +3712,7 @@ expiration: response.member?.endDate
 
     if (accessGranted) {
       revalidatePath("/admin/asistencias");
+      revalidatePath("/admin");
     }
 
     return result;

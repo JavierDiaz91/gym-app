@@ -1,4 +1,11 @@
 
+export type MemberMembershipPeriod = {
+  plan_name: string;
+  payment_status: string | null;
+  start_date: string | null;
+  end_date: string | null;
+};
+
 export type Member = {
   id: number;
   user_id: number | null;
@@ -41,4 +48,7 @@ export type Member = {
   subscription_payment_status?: string | null;
   subscription_start?: string | null;
   subscription_end?: string | null;
+  // Solo presentación administrativa; no reemplazan la membresía vigente.
+  previous_membership?: MemberMembershipPeriod | null;
+  upcoming_membership?: MemberMembershipPeriod | null;
 };

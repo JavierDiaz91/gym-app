@@ -117,7 +117,7 @@ export function Showcase({ images }: ShowcaseProps) {
   return (
     <section
       id="perfiles"
-      className="relative isolate scroll-mt-20 overflow-hidden border-t border-white/[0.06] bg-[#081522] py-9 text-white sm:py-12 lg:py-14"
+      className="relative isolate scroll-mt-20 overflow-hidden border-t border-landing-line/[0.06] bg-landing-section py-9 text-landing-ink sm:py-12 lg:py-14"
     >
 
       {/* Iluminación ambiental */}
@@ -125,9 +125,9 @@ export function Showcase({ images }: ShowcaseProps) {
         aria-hidden="true"
         className="pointer-events-none absolute inset-0 -z-10 overflow-hidden"
       >
-        <div className="absolute -left-40 top-1/3 size-[350px] rounded-full bg-blue-600/[0.07] blur-[130px]" />
+        <div className="absolute -left-40 top-1/3 size-[350px] rounded-full bg-blue-600/[0.025] dark:bg-blue-600/[0.07] blur-[130px]" />
 
-        <div className="absolute -right-40 bottom-0 size-[350px] rounded-full bg-[#00d5d0]/[0.07] blur-[130px]" />
+        <div className="absolute -right-40 bottom-0 size-[350px] rounded-full bg-[#00d5d0]/[0.025] dark:bg-[#00d5d0]/[0.07] blur-[130px]" />
       </div>
 
       <div className="mx-auto max-w-[1440px] px-4 sm:px-6 lg:px-10">
@@ -135,7 +135,7 @@ export function Showcase({ images }: ShowcaseProps) {
         {/* Encabezado */}
         <div className="mx-auto mb-6 max-w-3xl text-center sm:mb-8">
 
-          <p className="text-[11px] font-semibold uppercase tracking-[0.16em] text-[#00d5d0]">
+          <p className="text-[11px] font-semibold uppercase tracking-[0.16em] text-landing-brand">
             Conocé Kivra por dentro
           </p>
 
@@ -143,13 +143,13 @@ export function Showcase({ images }: ShowcaseProps) {
 
             Una plataforma.{" "}
 
-            <span className="bg-gradient-to-r from-sky-400 to-[#00d5d0] bg-clip-text text-transparent">
+            <span className="bg-gradient-to-r from-landing-gradient-blue to-landing-brand bg-clip-text text-transparent">
               Tu equipo conectado.
             </span>
 
           </h2>
 
-          <p className="mx-auto mt-3 max-w-xl text-sm leading-relaxed text-slate-400 sm:text-base">
+          <p className="mx-auto mt-3 max-w-xl text-sm leading-relaxed text-landing-muted sm:text-base">
 
             Cada persona tiene su propio acceso, con las herramientas que necesita.
 
@@ -161,7 +161,7 @@ export function Showcase({ images }: ShowcaseProps) {
         <div
           role="group"
           aria-label="Experiencias de Kivra"
-          className="mx-auto mb-4 grid max-w-4xl grid-cols-2 gap-1.5 rounded-xl border border-white/[0.08] bg-[#0b1927] p-1.5 sm:mb-5 sm:grid-cols-4"
+          className="mx-auto mb-4 grid max-w-4xl grid-cols-2 gap-1.5 rounded-xl border border-landing-line/[0.08] bg-landing-card p-1.5 sm:mb-5 sm:grid-cols-4"
         >
 
           {profiles.map((item) => {
@@ -174,10 +174,10 @@ export function Showcase({ images }: ShowcaseProps) {
                 type="button"
                 aria-pressed={isActive}
                 onClick={() => setActive(item.id)}
-                className={`flex min-h-11 min-w-0 items-center justify-center gap-2 rounded-lg px-2 py-2 text-xs font-semibold transition-colors duration-200 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#00d5d0] sm:text-sm ${
+                className={`flex min-h-11 min-w-0 items-center justify-center gap-2 rounded-lg px-2 py-2 text-xs font-semibold transition-colors duration-200 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-landing-brand sm:text-sm ${
                   isActive
                     ? "bg-[#00d5d0] text-[#071320]"
-                    : "text-slate-400 hover:bg-white/[0.05] hover:text-white"
+                    : "text-landing-muted hover:bg-landing-line/[0.05] hover:text-landing-ink"
                 }`}
               >
 
@@ -195,7 +195,7 @@ export function Showcase({ images }: ShowcaseProps) {
         </div>
 
         {/* Presentación del perfil seleccionado */}
-        <div className="overflow-hidden rounded-2xl border border-white/[0.08] bg-gradient-to-br from-[#0d2030] to-[#091522] p-4 shadow-lg shadow-black/15 sm:p-5 lg:p-6">
+        <div className="overflow-hidden rounded-2xl border border-landing-line/[0.08] bg-gradient-to-br from-landing-gradient-mid to-landing-gradient-end p-4 shadow-sm shadow-slate-900/5 dark:shadow-lg dark:shadow-black/15 sm:p-5 lg:p-6">
 
           <div
             key={profile.id}
@@ -211,13 +211,13 @@ export function Showcase({ images }: ShowcaseProps) {
 
                   <Icon
                     aria-hidden="true"
-                    className="size-5 text-[#00d5d0]"
+                    className="size-5 text-landing-brand"
                     strokeWidth={1.7}
                   />
 
                 </div>
 
-                <p className="text-[10px] font-semibold uppercase tracking-[0.12em] text-[#00d5d0] sm:text-xs">
+                <p className="text-[10px] font-semibold uppercase tracking-[0.12em] text-landing-brand sm:text-xs">
 
                   {profile.category}
 
@@ -231,7 +231,7 @@ export function Showcase({ images }: ShowcaseProps) {
 
               </h3>
 
-              <p className="mt-2.5 max-w-lg text-sm leading-relaxed text-slate-400 sm:text-base">
+              <p className="mt-2.5 max-w-lg text-sm leading-relaxed text-landing-muted sm:text-base">
 
                 {profile.description}
 
@@ -243,12 +243,12 @@ export function Showcase({ images }: ShowcaseProps) {
                 {profile.features.map((feature) => (
                   <li
                     key={feature}
-                    className="flex items-start gap-2 text-sm leading-relaxed text-slate-300"
+                    className="flex items-start gap-2 text-sm leading-relaxed text-landing-copy"
                   >
 
                     <CheckCircle2
                       aria-hidden="true"
-                      className="mt-0.5 size-4 shrink-0 text-[#00d5d0]"
+                      className="mt-0.5 size-4 shrink-0 text-landing-brand"
                     />
 
                     <span>{feature}</span>
@@ -296,13 +296,13 @@ export function Showcase({ images }: ShowcaseProps) {
         </div>
 
         {/* Compatibilidad multidispositivo */}
-        <div className="mt-4 flex flex-wrap items-center justify-center gap-x-5 gap-y-2 text-xs text-slate-400 sm:text-sm">
+        <div className="mt-4 flex flex-wrap items-center justify-center gap-x-5 gap-y-2 text-xs text-landing-muted sm:text-sm">
 
           <span className="flex items-center gap-1.5">
 
             <Monitor
               aria-hidden="true"
-              className="size-4 text-[#00d5d0]"
+              className="size-4 text-landing-brand"
             />
 
             Computadora
@@ -313,7 +313,7 @@ export function Showcase({ images }: ShowcaseProps) {
 
             <Smartphone
               aria-hidden="true"
-              className="size-4 text-[#00d5d0]"
+              className="size-4 text-landing-brand"
             />
 
             Celular y tablet
@@ -324,7 +324,7 @@ export function Showcase({ images }: ShowcaseProps) {
 
             <CheckCircle2
               aria-hidden="true"
-              className="size-4 text-[#00d5d0]"
+              className="size-4 text-landing-brand"
             />
 
             Sin instalaciones complicadas

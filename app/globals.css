@@ -72,7 +72,98 @@
   --ring: #00d5d0;
 }
 
+/* Commercial landing palette only; portal components inherit the active root theme. */
+:root {
+  --kivra-landing-surface: #f5f9fc;
+  --kivra-landing-section: #eaf3f7;
+  --kivra-landing-section-alt: #eef5f8;
+  --kivra-landing-payment: #edf7f8;
+  --kivra-landing-card: #ffffff;
+  --kivra-landing-solution: #ffffff;
+  --kivra-landing-footer: #e9f0f5;
+  --kivra-landing-highlight: #e1f3f5;
+  --kivra-landing-gradient-mid: #f0f7fa;
+  --kivra-landing-gradient-end: #f8fafc;
+  --kivra-landing-payment-start: #dff4f4;
+  --kivra-landing-payment-mid: #edf6f8;
+  --kivra-landing-preview: #f3f7fa;
+  --kivra-landing-preview-bar: #e7f0f5;
+  --kivra-landing-preview-modal: #ffffff;
+  --kivra-landing-preview-empty: #e6f2f5;
+  --kivra-landing-ink: #122b3c;
+  --kivra-landing-copy-strong: #243d4e;
+  --kivra-landing-copy: #354e61;
+  --kivra-landing-muted: #465e70;
+  --kivra-landing-subtle: #51677a;
+  --kivra-landing-quiet: #5a6f80;
+  --kivra-landing-line: #25465e;
+  --kivra-landing-brand: #087587;
+  --kivra-landing-gradient-blue: #096797;
+  --kivra-landing-gradient-cyan: #087587;
+  --kivra-landing-badge-ink: #076879;
+  --kivra-landing-danger: #a81d2a;
+}
+
+.dark {
+  --kivra-landing-surface: #071320;
+  --kivra-landing-section: #081522;
+  --kivra-landing-section-alt: #0a1825;
+  --kivra-landing-payment: #081925;
+  --kivra-landing-card: #0b1927;
+  --kivra-landing-solution: #0c1d2a;
+  --kivra-landing-footer: #060f1a;
+  --kivra-landing-highlight: #0d2430;
+  --kivra-landing-gradient-mid: #0d2030;
+  --kivra-landing-gradient-end: #091522;
+  --kivra-landing-payment-start: #102a36;
+  --kivra-landing-payment-mid: #0b1c2a;
+  --kivra-landing-preview: #080f19;
+  --kivra-landing-preview-bar: #101c29;
+  --kivra-landing-preview-modal: #0b1522;
+  --kivra-landing-preview-empty: #102432;
+  --kivra-landing-ink: #ffffff;
+  --kivra-landing-copy-strong: var(--color-slate-200);
+  --kivra-landing-copy: var(--color-slate-300);
+  --kivra-landing-muted: var(--color-slate-400);
+  --kivra-landing-subtle: var(--color-slate-500);
+  --kivra-landing-quiet: var(--color-slate-600);
+  --kivra-landing-line: #ffffff;
+  --kivra-landing-brand: #00d5d0;
+  --kivra-landing-gradient-blue: var(--color-sky-400);
+  --kivra-landing-gradient-cyan: var(--color-cyan-300);
+  --kivra-landing-badge-ink: var(--color-cyan-300);
+  --kivra-landing-danger: var(--color-red-300);
+}
+
 @theme inline {
+  --color-landing-surface: var(--kivra-landing-surface);
+  --color-landing-section: var(--kivra-landing-section);
+  --color-landing-section-alt: var(--kivra-landing-section-alt);
+  --color-landing-payment: var(--kivra-landing-payment);
+  --color-landing-card: var(--kivra-landing-card);
+  --color-landing-solution: var(--kivra-landing-solution);
+  --color-landing-footer: var(--kivra-landing-footer);
+  --color-landing-highlight: var(--kivra-landing-highlight);
+  --color-landing-gradient-mid: var(--kivra-landing-gradient-mid);
+  --color-landing-gradient-end: var(--kivra-landing-gradient-end);
+  --color-landing-payment-start: var(--kivra-landing-payment-start);
+  --color-landing-payment-mid: var(--kivra-landing-payment-mid);
+  --color-landing-preview: var(--kivra-landing-preview);
+  --color-landing-preview-bar: var(--kivra-landing-preview-bar);
+  --color-landing-preview-modal: var(--kivra-landing-preview-modal);
+  --color-landing-preview-empty: var(--kivra-landing-preview-empty);
+  --color-landing-ink: var(--kivra-landing-ink);
+  --color-landing-copy-strong: var(--kivra-landing-copy-strong);
+  --color-landing-copy: var(--kivra-landing-copy);
+  --color-landing-muted: var(--kivra-landing-muted);
+  --color-landing-subtle: var(--kivra-landing-subtle);
+  --color-landing-quiet: var(--kivra-landing-quiet);
+  --color-landing-line: var(--kivra-landing-line);
+  --color-landing-brand: var(--kivra-landing-brand);
+  --color-landing-gradient-blue: var(--kivra-landing-gradient-blue);
+  --color-landing-gradient-cyan: var(--kivra-landing-gradient-cyan);
+  --color-landing-badge-ink: var(--kivra-landing-badge-ink);
+  --color-landing-danger: var(--kivra-landing-danger);
   --font-sans: var(--font-inter), 'Inter', system-ui, sans-serif;
   --font-heading: var(--font-oswald), 'Oswald', system-ui, sans-serif;
   --color-background: var(--background);
