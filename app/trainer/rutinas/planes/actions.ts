@@ -37,7 +37,8 @@ export async function listTrainingPlans() {
     SELECT p.id, p.title, p.description, p.duration_weeks, p.status, p.version, p.updated_at,
       (SELECT COUNT(DISTINCT mp.member_id) FROM member_training_plans mp
         WHERE mp.source_plan_id = p.id AND mp.gym_id = p.gym_id AND mp.trainer_id = p.trainer_id
-          AND mp.status IN ('scheduled', 'active')) AS assigned_members,
+          AND mp.status IN ('scheduled', 'active')
+          AND CURRENT_DATE < mp.start_date + (GREATEST(1, p.duration_weeks) * 7)) AS assigned_members,
       NOT EXISTS (SELECT 1 FROM member_training_plans mp WHERE mp.source_plan_id = p.id)
         AND NOT EXISTS (SELECT 1 FROM training_plans child WHERE child.source_plan_id = p.id) AS unreferenced
     FROM training_plans p
