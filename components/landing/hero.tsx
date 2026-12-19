@@ -28,17 +28,17 @@ export function Hero({ images }: HeroProps) {
   return (
     <section
       id="producto"
-      className="relative isolate scroll-mt-20 overflow-hidden bg-landing-surface pt-18 text-landing-ink"
+      className="relative isolate scroll-mt-20 overflow-hidden bg-[#f9fbfd] dark:bg-landing-surface pt-18 text-landing-ink"
     >
       <div
         aria-hidden="true"
         className="pointer-events-none absolute inset-0 -z-10 overflow-hidden"
       >
-        <div className="absolute left-1/3 top-0 h-[420px] w-[min(800px,100vw)] rounded-full bg-cyan-500/[0.07] blur-[130px]" />
+        <div className="absolute left-1/3 top-0 h-[420px] w-[min(800px,100vw)] rounded-full bg-cyan-500/[0.025] dark:bg-cyan-500/[0.07] blur-[130px]" />
 
-        <div className="absolute -left-40 top-20 size-[400px] rounded-full bg-blue-600/10 blur-[130px]" />
+        <div className="absolute -left-40 top-20 size-[400px] rounded-full bg-blue-600/[0.025] dark:bg-blue-600/10 blur-[130px]" />
 
-        <div className="absolute -right-40 bottom-0 size-[400px] rounded-full bg-[#00d5d0]/10 blur-[130px]" />
+        <div className="absolute -right-40 bottom-0 size-[400px] rounded-full bg-[#00d5d0]/[0.025] dark:bg-[#00d5d0]/10 blur-[130px]" />
       </div>
 
       <div className="mx-auto w-full max-w-[1440px] px-4 pb-8 pt-8 sm:px-6 sm:pt-10 lg:px-10 lg:pb-10 lg:pt-12">
@@ -61,12 +61,12 @@ export function Hero({ images }: HeroProps) {
 
             </div>
 
-            <h1 className="text-[clamp(2rem,3.45vw,3.65rem)] font-semibold leading-[1.06] tracking-[-0.055em]">
+            <h1 className="text-balance text-[clamp(2rem,3.1vw,3.45rem)] font-semibold leading-[1.08] tracking-[-0.045em]">
 
-              Gestión inteligente para
+              Gestión inteligente
 
-              <span className="block bg-gradient-to-r from-landing-gradient-blue via-landing-gradient-cyan to-landing-brand bg-clip-text text-transparent">
-                gimnasios y centros de entrenamiento.
+              <span className="block text-balance bg-gradient-to-r from-landing-gradient-blue via-landing-gradient-cyan to-landing-brand bg-clip-text text-transparent">
+                para&nbsp;gimnasios y centros de entrenamiento.
               </span>
 
             </h1>
@@ -88,7 +88,7 @@ export function Hero({ images }: HeroProps) {
 
               <Button
                 size="lg"
-                className="h-12 w-full rounded-xl bg-[#00d5d0] px-5 font-semibold text-[#071320] shadow-[0_0_25px_rgba(0,213,208,0.12)] hover:bg-[#2ae8e2] sm:w-auto"
+                className="h-12 w-full rounded-xl bg-[#00d5d0] px-5 font-semibold text-[#071320] shadow-none dark:shadow-[0_0_25px_rgba(0,213,208,0.12)] hover:bg-[#2ae8e2] sm:w-auto"
                 asChild
               >
                 <Link href="#contacto">
@@ -145,10 +145,10 @@ export function Hero({ images }: HeroProps) {
 
             <div
               aria-hidden="true"
-              className="pointer-events-none absolute -inset-5 rounded-full bg-[#00d5d0]/10 blur-[80px]"
+              className="pointer-events-none absolute -inset-5 rounded-full bg-[#00d5d0]/[0.015] dark:bg-[#00d5d0]/10 blur-[80px]"
             />
 
-            <div className="relative rounded-2xl border border-[#00d5d0]/20 bg-landing-line/[0.025] p-1.5 shadow-[0_20px_70px_rgba(0,0,0,0.35)] sm:p-2">
+            <div className="relative rounded-2xl border border-[#00d5d0]/20 bg-landing-line/[0.025] p-1.5 shadow-[0_8px_24px_rgba(18,43,60,0.08)] dark:shadow-[0_20px_70px_rgba(0,0,0,0.35)] sm:p-2">
 
               <ProductPreview
                 src={images.dashboard}
@@ -157,7 +157,7 @@ export function Hero({ images }: HeroProps) {
                 variant="desktop"
                 aspectRatio="natural"
                 priority
-                className="rounded-xl"
+                className="rounded-xl shadow-none dark:shadow-lg dark:shadow-black/15"
               />
 
             </div>
