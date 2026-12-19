@@ -24,11 +24,11 @@ import {
 } from "@/components/ui/sheet"
 
 const navLinks = [
-  { href: "#producto", label: "Producto" },
-  { href: "#modulos", label: "Módulos" },
-  { href: "#perfiles", label: "Para cada rol" },
-  { href: "#planes", label: "Planes" },
-  { href: "#contacto", label: "Contacto" },
+  { href: "#soluciones", label: "Soluciones" },
+  { href: "#modulos", label: "Plataforma" },
+  { href: "#cobros", label: "Cobros" },
+  { href: "#planes", label: "Propuestas" },
+  { href: "#preguntas", label: "Preguntas" },
 ]
 
 interface BrandProps {
@@ -78,7 +78,7 @@ function Brand({
               : "hidden sm:block lg:hidden xl:block"
           }`}
         >
-          Gestión inteligente de gimnasios
+          Gestión y entrenamiento
         </span>
 
       </div>
@@ -107,7 +107,7 @@ export function Header() {
           {/* Navegación de escritorio */}
           <nav
             aria-label="Navegación principal"
-            className="hidden items-center gap-5 lg:flex xl:gap-7"
+            className="hidden items-center gap-4 lg:flex xl:gap-6"
           >
 
             {navLinks.map((link) => (
@@ -134,7 +134,7 @@ export function Header() {
 
             <Button
               variant="ghost"
-              className="min-h-10 rounded-xl px-3 text-sm font-medium text-slate-300 transition-colors hover:bg-white/[0.06] hover:text-white"
+              className="min-h-10 rounded-lg px-3 text-sm font-medium text-slate-300 transition-colors hover:bg-white/[0.06] hover:text-white"
               asChild
             >
 
@@ -226,7 +226,7 @@ export function Header() {
 
                   <p className="mt-5 text-sm font-medium text-slate-300">
 
-                    Tu gimnasio.
+                    Tu negocio.
 
                     <span className="ml-1 text-[#00d5d0]">
                       Todo conectado.

@@ -13,8 +13,8 @@ import { CertificationBadge } from "./certification-badge"
 
 const platformLinks = [
   {
-    label: "Producto",
-    href: "#producto",
+    label: "Soluciones",
+    href: "#soluciones",
   },
   {
     label: "Funcionalidades",
@@ -25,6 +25,10 @@ const platformLinks = [
     href: "#perfiles",
   },
   {
+    label: "Cobros online",
+    href: "#cobros",
+  },
+  {
     label: "Diferenciales",
     href: "#diferenciales",
   },
@@ -32,8 +36,12 @@ const platformLinks = [
 
 const commercialLinks = [
   {
-    label: "Planes comerciales",
+    label: "Propuestas comerciales",
     href: "#planes",
+  },
+  {
+    label: "Preguntas frecuentes",
+    href: "#preguntas",
   },
   {
     label: "Iniciar sesión",
@@ -97,7 +105,7 @@ export function Footer() {
 
             <p className="mt-3 text-base font-medium text-slate-200">
 
-              Tu gimnasio.
+              Tu negocio.
 
               <span className="block text-[#00d5d0]">
                 Todo conectado.
@@ -106,7 +114,7 @@ export function Footer() {
             </p>
 
             <p className="mt-2.5 max-w-sm text-sm leading-relaxed text-slate-400">
-              Gestión inteligente de gimnasios.
+              Software de gestión y entrenamiento.
               Administración, entrenamiento y alumnos
               conectados en una única plataforma.
             </p>
@@ -273,7 +281,7 @@ export function Footer() {
             </Link>
 
             <span className="text-slate-500">
-              Tecnología para conectar tu gimnasio.
+              Tecnología para conectar tu negocio.
             </span>
 
           </div>

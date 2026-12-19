@@ -12,7 +12,10 @@ import {
   AlertCircle,
 } from "lucide-react"
 
+const businessTypes = ["Gimnasio / centro de entrenamiento", "Entrenador personal", "Estudio / actividades grupales", "Otro"] as const
+
 const initialForm = {
+  businessType: "",
   name: "",
   gym: "",
   email: "",
@@ -60,7 +63,15 @@ export function ContactForm() {
         headers: {
           "Content-Type": "application/json",
         },
-        body: JSON.stringify(form),
+        body: JSON.stringify({
+          name: form.name,
+          gym: form.gym,
+          email: form.email,
+          phone: form.phone,
+          locality: form.locality,
+          website: form.website,
+          message: `Tipo de actividad: ${form.businessType}\n\n${form.message}`,
+        }),
       })
 
       const data = await response.json()
@@ -104,7 +115,7 @@ export function ContactForm() {
         <p className="mt-3 max-w-sm text-sm leading-relaxed text-slate-400">
           Gracias por tu interés en Kivra.
           Pronto nos comunicaremos con vos para
-          conocer las necesidades de tu gimnasio.
+          conocer las necesidades de tu actividad.
         </p>
 
         <button
@@ -125,6 +136,14 @@ export function ContactForm() {
       className="space-y-3.5"
       aria-busy={loading}
     >
+
+      <div>
+        <label htmlFor="contact-business-type" className={labelClass}>Tipo de actividad *</label>
+        <select id="contact-business-type" required disabled={loading} value={form.businessType} onChange={(e) => updateField("businessType", e.target.value)} className={inputClass}>
+          <option value="" disabled>Seleccioná tu actividad</option>
+          {businessTypes.map((type) => <option key={type} value={type}>{type}</option>)}
+        </select>
+      </div>
 
       {/* Datos personales y comerciales */}
       <div className="grid min-w-0 gap-3 sm:grid-cols-2">
@@ -157,21 +176,21 @@ export function ContactForm() {
 
         </div>
 
-        {/* Nombre del gimnasio */}
+        {/* Nombre comercial o profesional */}
         <div className="min-w-0">
 
           <label
             htmlFor="contact-gym"
             className={labelClass}
           >
-            Nombre del gimnasio *
+            Nombre comercial o profesional *
           </label>
 
           <input
             id="contact-gym"
             type="text"
             autoComplete="organization"
-            placeholder="Tu gimnasio"
+            placeholder="Tu negocio o nombre profesional"
             required
             minLength={2}
             maxLength={120}
@@ -283,8 +302,8 @@ export function ContactForm() {
         <textarea
           id="contact-message"
           rows={2}
-          maxLength={1500}
-          placeholder="Contanos qué necesitás para tu gimnasio..."
+          maxLength={1400}
+          placeholder="Contanos cuántos alumnos tenés y qué necesitás organizar..."
           disabled={loading}
           value={form.message}
           onChange={(e) =>
@@ -294,7 +313,7 @@ export function ContactForm() {
         />
 
         <p className="mt-1 text-right text-xs text-slate-500">
-          {form.message.length}/1500
+          {form.message.length}/1400
         </p>
 
       </div>

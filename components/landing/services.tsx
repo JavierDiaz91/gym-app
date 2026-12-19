@@ -1,15 +1,13 @@
 
 import Link from "next/link"
-
 import {
+  ArrowRight,
   Users,
   CreditCard,
   BarChart3,
   QrCode,
   Dumbbell,
   CalendarDays,
-  SlidersHorizontal,
-  ArrowRight,
   CheckCircle2,
   type LucideIcon,
 } from "lucide-react"
@@ -51,7 +49,7 @@ const features: Feature[] = [
     icon: BarChart3,
     title: "Ingresos y reportes",
     description:
-      "Conocé el rendimiento de tu gimnasio y tomá decisiones con información real.",
+      "Conocé el rendimiento de tu negocio y tomá decisiones con información real.",
     benefits: [
       "Indicadores de gestión",
       "Reportes financieros",
@@ -87,7 +85,7 @@ const features: Feature[] = [
     icon: QrCode,
     title: "Asistencias y QR",
     description:
-      "Agilizá el ingreso al gimnasio y mantené un registro de cada asistencia.",
+      "Agilizá el ingreso y consultá el historial de asistencias.",
     benefits: [
       "Registro de asistencias",
       "Acceso mediante QR",
@@ -108,225 +106,91 @@ const features: Feature[] = [
   },
 ]
 
-function FeatureCard({
-  feature,
-  image,
-}: {
-  feature: Feature
-  image: string | null
-}) {
+function FeatureList({ feature }: { feature: Feature }) {
   const Icon = feature.icon
-
   return (
-    <article className="group relative flex h-full min-w-0 flex-col overflow-hidden rounded-2xl border border-white/[0.08] bg-[#0b1927] transition-colors duration-200 hover:border-[#00d5d0]/30">
-
-      {/* Iluminación ambiental */}
-      <div
-        aria-hidden="true"
-        className="pointer-events-none absolute -right-20 -top-20 size-48 rounded-full bg-[#00d5d0]/5 blur-[70px]"
-      />
-
-      {/* Encabezado del módulo */}
-      <div className="relative p-3.5 pb-3 sm:p-4 sm:pb-3">
-
-        <div className="flex min-w-0 items-center gap-3 sm:min-h-12">
-
-          <div className="flex size-10 shrink-0 items-center justify-center rounded-xl border border-[#00d5d0]/15 bg-[#00d5d0]/10">
-
-            <Icon
-              aria-hidden="true"
-              className="size-5 text-[#00d5d0]"
-              strokeWidth={1.7}
-            />
-
-          </div>
-
-          <h3 className="min-w-0 text-base font-semibold leading-tight tracking-tight text-white sm:text-lg">
-            {feature.title}
-          </h3>
-
+    <div className="min-w-0">
+      <div className="flex items-center gap-3">
+        <div className="flex size-10 shrink-0 items-center justify-center rounded-lg border border-[#00d5d0]/20 bg-[#00d5d0]/10 text-[#00d5d0]">
+          <Icon aria-hidden="true" className="size-5" strokeWidth={1.7} />
         </div>
-
+        <h3 className="text-xl font-semibold tracking-tight text-white">{feature.title}</h3>
       </div>
-
-      {/* Captura del producto */}
-      <div className="relative min-w-0 px-3 sm:px-4">
-
-        {image ? (
-          <ProductPreview
-            src={image}
-            title={feature.title}
-            description={feature.description}
-            variant="desktop"
-            aspectRatio="video"
-            showHeader={false}
-            showCaption={false}
-            className="rounded-lg shadow-none"
-          />
-        ) : (
-          <div className="relative flex aspect-video flex-col items-center justify-center gap-2 overflow-hidden rounded-lg border border-[#00d5d0]/10 bg-gradient-to-br from-[#102a37] via-[#0b1927] to-[#080f19] p-3 text-center">
-
-            <div
-              aria-hidden="true"
-              className="pointer-events-none absolute inset-0 bg-[radial-gradient(ellipse_at_center,rgba(0,213,208,0.08),transparent_70%)]"
-            />
-
-            <div className="relative flex size-11 shrink-0 items-center justify-center rounded-xl border border-[#00d5d0]/20 bg-[#00d5d0]/10 sm:size-12">
-
-              <Icon
-                aria-hidden="true"
-                className="size-6 text-[#00d5d0]"
-                strokeWidth={1.5}
-              />
-
-            </div>
-
-            <p className="relative text-sm font-semibold text-slate-200">
-              {feature.title}
-            </p>
-
-            <p className="relative text-xs leading-relaxed text-slate-400">
-              Organización y gestión centralizada
-            </p>
-
-          </div>
-        )}
-
-      </div>
-
-      {/* Información comercial */}
-      <div className="relative flex flex-1 flex-col p-3.5 sm:p-4">
-
-        <p className="text-sm leading-relaxed text-slate-400">
-          {feature.description}
-        </p>
-
-        <ul className="mt-auto space-y-1.5 pt-3">
-
-          {feature.benefits.map((benefit) => (
-            <li
-              key={benefit}
-              className="flex items-start gap-2 text-sm leading-5 text-slate-300"
-            >
-
-              <CheckCircle2
-                aria-hidden="true"
-                className="mt-0.5 size-3.5 shrink-0 text-[#00d5d0]"
-              />
-
-              <span className="min-w-0">
-                {benefit}
-              </span>
-
-            </li>
-          ))}
-
-        </ul>
-
-      </div>
-
-    </article>
+      <p className="mt-3 text-sm leading-relaxed text-slate-400">{feature.description}</p>
+      <ul className="mt-4 space-y-2">
+        {feature.benefits.map((benefit) => (
+          <li key={benefit} className="flex items-start gap-2 text-sm text-slate-300">
+            <CheckCircle2 aria-hidden="true" className="mt-0.5 size-4 shrink-0 text-[#00d5d0]" />
+            {benefit}
+          </li>
+        ))}
+      </ul>
+    </div>
   )
 }
 
 export function Services({ images }: ServicesProps) {
+  const highlights: { key: LandingMediaKey; anchor: string }[] = [
+    { key: "members", anchor: "gestion" },
+    { key: "planner", anchor: "entrenamiento" },
+    { key: "classes", anchor: "clases" },
+  ]
+  const supporting = features.filter((feature) => !highlights.some((item) => item.key === feature.key))
+
   return (
-    <section
-      id="modulos"
-      className="relative scroll-mt-20 overflow-hidden bg-[#071320] py-9 text-white sm:py-12 lg:py-14"
-    >
-
-      <div className="mx-auto w-full max-w-[1440px] px-4 sm:px-6 lg:px-10">
-
-        {/* Encabezado */}
-        <div className="mx-auto mb-6 max-w-3xl text-center sm:mb-8">
-
-          <p className="text-[11px] font-semibold uppercase tracking-[0.16em] text-[#00d5d0]">
-            Todo lo que necesitás
-          </p>
-
-          <h2 className="mt-2.5 text-3xl font-semibold leading-tight tracking-[-0.045em] sm:text-4xl lg:text-[2.75rem]">
-
-            Una plataforma.{" "}
-
-            <span className="bg-gradient-to-r from-sky-400 to-[#00d5d0] bg-clip-text text-transparent">
-              Múltiples posibilidades.
-            </span>
-
+    <section id="modulos" className="scroll-mt-24 bg-[#071320] py-10 text-white sm:py-12 lg:py-16">
+      <div className="mx-auto max-w-[1440px] px-4 sm:px-6 lg:px-10">
+        <div className="mx-auto mb-8 max-w-3xl text-center">
+          <h2 className="text-3xl font-semibold leading-tight tracking-[-0.045em] sm:text-4xl lg:text-5xl">
+            Menos tareas administrativas. <span className="block text-[#00d5d0]">Más tiempo para entrenar.</span>
           </h2>
-
-          <p className="mx-auto mt-3 max-w-2xl text-sm leading-relaxed text-slate-400 sm:text-base">
-
-            Desde la administración de tu gimnasio hasta
-            el entrenamiento de cada alumno.
-            Todo conectado en un mismo lugar.
-
+          <p className="mt-4 text-sm leading-relaxed text-slate-400 sm:text-base">
+            Conocé las herramientas reales de Kivra, desde la gestión de alumnos hasta las rutinas y reservas.
           </p>
-
         </div>
-
-        {/* Grilla uniforme y responsive */}
-        <div className="grid min-w-0 grid-cols-1 items-stretch gap-3 sm:grid-cols-2 sm:gap-4 lg:grid-cols-3">
-
-          {features.map((feature) => (
-            <FeatureCard
-              key={feature.key}
-              feature={feature}
-              image={images[feature.key]}
-            />
+        <div className="space-y-4 lg:space-y-5">
+          {highlights.map(({ key, anchor }, index) => {
+            const feature = features.find((item) => item.key === key)
+            if (!feature) return null
+            const image = images[key]
+            const reverse = index % 2 === 1
+            return (
+              <article id={anchor} key={key} className={`grid min-w-0 scroll-mt-24 items-center gap-5 rounded-2xl border border-white/[0.08] bg-[#0b1927] p-5 sm:p-6 lg:gap-8 lg:p-7 ${image ? (reverse ? "lg:grid-cols-[minmax(0,1.25fr)_minmax(0,0.75fr)]" : "lg:grid-cols-[minmax(0,0.75fr)_minmax(0,1.25fr)]") : "lg:grid-cols-[minmax(0,1fr)_auto]"}`}>
+                <div className={image && reverse ? "lg:order-2" : ""}>
+                  <FeatureList feature={feature} />
+                  {!image && <p className="mt-3 text-sm text-slate-400">Conocé el funcionamiento del módulo durante una demostración.</p>}
+                </div>
+                {image ? (
+                  <div className={`min-w-0 ${reverse ? "lg:order-1" : ""}`}>
+                    <ProductPreview src={image} title={feature.title} description={feature.description} variant="desktop" aspectRatio="video" showHeader={false} className="shadow-none" />
+                  </div>
+                ) : (
+                  <Link href="#contacto" className="inline-flex min-h-11 items-center justify-center gap-2 rounded-xl border border-[#00d5d0]/25 px-4 py-2 text-sm font-semibold text-[#00d5d0] hover:bg-[#00d5d0]/10">
+                    Ver en una demo <ArrowRight aria-hidden="true" className="size-4" />
+                  </Link>
+                )}
+              </article>
+            )
+          })}
+        </div>
+        <div className="mt-4 grid gap-4 sm:grid-cols-2 lg:mt-5 lg:grid-cols-3">
+          {supporting.map((feature) => (
+            <article key={feature.key} className="flex min-w-0 flex-col gap-5 rounded-xl border border-white/[0.08] bg-[#0b1927] p-5">
+              <FeatureList feature={feature} />
+              {images[feature.key] && (
+                <div className="mt-auto">
+                  <ProductPreview src={images[feature.key]} title={feature.title} description={feature.description} aspectRatio="video" showHeader={false} className="shadow-none" />
+                </div>
+              )}
+            </article>
           ))}
-
         </div>
-
-        {/* Personalización de módulos */}
-        <div className="relative mt-4 flex min-w-0 flex-col gap-3 overflow-hidden rounded-2xl border border-[#00d5d0]/15 bg-gradient-to-br from-[#0d2430] to-[#0b1927] p-4 sm:p-5 lg:flex-row lg:items-center lg:justify-between">
-
-          <div className="flex min-w-0 items-center gap-3">
-
-            <div className="flex size-11 shrink-0 items-center justify-center rounded-xl border border-[#00d5d0]/20 bg-[#00d5d0]/10">
-
-              <SlidersHorizontal
-                aria-hidden="true"
-                className="size-5 text-[#00d5d0]"
-              />
-
-            </div>
-
-            <div className="min-w-0">
-
-              <h3 className="text-base font-semibold tracking-tight text-white sm:text-lg">
-                Kivra se adapta a tu gimnasio.
-              </h3>
-
-              <p className="mt-1 text-sm leading-relaxed text-slate-400">
-
-                Una plataforma modular que acompaña
-                el crecimiento de tu negocio.
-
-              </p>
-
-            </div>
-
-          </div>
-
-          <Link
-            href="#contacto"
-            className="inline-flex min-h-11 w-full shrink-0 items-center justify-center gap-2 rounded-xl border border-[#00d5d0]/25 bg-[#00d5d0]/10 px-5 text-sm font-semibold text-[#00d5d0] transition-colors hover:bg-[#00d5d0]/20 sm:w-auto"
-          >
-
-            Conocé más
-
-            <ArrowRight
-              aria-hidden="true"
-              className="size-4 shrink-0"
-            />
-
+        <div className="mt-7 flex justify-center">
+          <Link href="#perfiles" className="inline-flex min-h-11 items-center gap-2 rounded-xl border border-white/10 px-5 text-sm font-semibold text-[#00d5d0] hover:bg-white/5">
+            Ver la experiencia de cada usuario <ArrowRight aria-hidden="true" className="size-4" />
           </Link>
-
         </div>
-
       </div>
-
     </section>
   )
 }
