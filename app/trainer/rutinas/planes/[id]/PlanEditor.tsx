@@ -7,6 +7,9 @@ import { saveTrainingPlanDraft, publishTrainingPlan, duplicateTrainingPlan, assi
 type Plan = { id: number; title: string; description: string; durationWeeks: number; status: string; draft: PlanDraft };
 const field = "w-full rounded-lg border bg-background px-3 py-2 text-sm";
 const button = "rounded-lg border px-3 py-2 text-sm disabled:opacity-50";
+const compactField = "w-full min-w-0 rounded-md border border-border bg-background px-2 py-2 text-sm focus-visible:outline-2 focus-visible:outline-primary disabled:opacity-80";
+const exerciseGrid = "grid grid-cols-2 gap-2 sm:grid-cols-4 lg:grid-cols-[minmax(0,1fr)_minmax(54px,80px)_minmax(64px,100px)_minmax(60px,88px)_minmax(48px,70px)] lg:items-center";
+const blockLabels: Record<PlanBlock["type"], string> = { warmup: "Entrada en calor", main: "Principal", circuit: "Circuito", cooldown: "Vuelta a la calma", custom: "Otro" };
 const suggestedSections = (): PlanBlock[] => [
   { title: "Entrada en calor", type: "warmup", items: [] },
   { title: "Entrenamiento principal", type: "main", items: [] },
@@ -54,7 +57,7 @@ export default function PlanEditor({ plan, members, exercises }: { plan: Plan; m
   const hasUnsavedChanges = plan.status === "draft" && JSON.stringify({ draft, details }) !== savedSnapshot;
   const [pending, start] = useTransition();
   const editable = plan.status === "draft" || (plan.status === "published" && personalize);
-  const change = (next: PlanDraft) => setDraft(next);
+  const change = (next: PlanDraft) => { setDraft(next); setPreview(null); };
   const updateDay = (di: number, fn: (day: PlanDay) => PlanDay) =>
     change({ days: draft.days.map((d, i) => i === di ? fn(d) : d) });
   const updateBlock = (di: number, bi: number, fn: (block: PlanBlock) => PlanBlock) =>
@@ -138,18 +141,34 @@ export default function PlanEditor({ plan, members, exercises }: { plan: Plan; m
       if (result.success) { onSuccess?.(result.id); router.refresh(); }
     });
   }
+  const checkExerciseNames = () => {
+    for (const [di, day] of draft.days.entries()) {
+      for (const [bi, block] of day.blocks.entries()) {
+        const ii = block.items.findIndex(item => !item.title.trim());
+        if (ii >= 0) {
+          setSelectedDay(di);
+          setMessage(`Completá el nombre del ejercicio ${ii + 1} de ${block.title || "la sección " + (bi + 1)} (${day.title || "Día " + (di + 1)}).`);
+          requestAnimationFrame(() => document.getElementById("exercise-name-" + block.items[ii].key)?.focus());
+          return false;
+        }
+      }
+    }
+    return true;
+  };
   const saveDraft = () => {
+    if (!checkExerciseNames()) return;
     const snapshot = JSON.stringify({ draft, details });
     run(() => saveTrainingPlanDraft(plan.id, draft, details), () => setSavedSnapshot(snapshot));
   };
   const saveAndPublish = () => {
+    if (!checkExerciseNames()) return;
     if (!window.confirm("¿Finalizar la rutina para poder asignarla a tus alumnos?")) return;
     run(async () => {
       const saved = await saveTrainingPlanDraft(plan.id, draft, details);
       return saved.success ? publishTrainingPlan(plan.id) : saved;
     }, () => router.refresh());
   };
-  return <main className="mx-auto max-w-6xl space-y-5 p-4 md:p-8 text-foreground">
+  return <main className="mx-auto max-w-7xl space-y-4 p-3 sm:p-5 md:p-6 text-foreground">
     <Link href="/trainer/rutinas/planes" className="text-sm text-primary">← Volver a mis rutinas</Link>
     <div className="flex flex-wrap justify-between gap-3">
       <div><h1 className="text-2xl font-bold">{plan.title}</h1><p className="text-sm text-muted-foreground">{plan.durationWeeks} semanas · {plan.status === "draft" ? "Borrador" : plan.status === "archived" ? "Archivado" : "Publicado"}{plan.status === "published" && personalize ? " · Personalización para alumno (sin modificar plantilla)" : ""}</p></div>
@@ -165,27 +184,31 @@ export default function PlanEditor({ plan, members, exercises }: { plan: Plan; m
         <button type="button" className="rounded-lg bg-primary px-3 py-2 text-sm font-semibold text-black disabled:opacity-50" disabled={pending} onClick={saveAndPublish}>Guardar y finalizar rutina</button>
       </div>
     </div>}
-    {plan.status === "draft" && <section className="space-y-3 rounded-xl border border-slate-300 bg-muted/10 p-4 dark:border-slate-700">
-      <h2 className="text-base font-bold">Datos de la planificación</h2>
+    {plan.status === "draft" && <details className="rounded-xl border bg-muted/10 p-3">
+      <summary className="cursor-pointer text-sm font-semibold">Datos de la planificación · {details.title || "Sin nombre"}</summary>
+      <div className="mt-3 space-y-3">
       <label className="block text-sm font-semibold">Nombre
         <input className={field + " mt-1"} value={details.title} maxLength={150} disabled={pending} onChange={e => setDetails(prev => ({ ...prev, title: e.target.value }))}/>
       </label>
       <label className="block text-sm font-semibold">Descripción
         <textarea className={field + " mt-1"} value={details.description} maxLength={2000} rows={2} disabled={pending} onChange={e => setDetails(prev => ({ ...prev, description: e.target.value }))}/>
       </label>
-    </section>}
+      </div>
+    </details>}
     {plan.status === "archived" && <p className="rounded-lg border p-3 text-sm text-muted-foreground">Esta rutina está archivada. Las asignaciones existentes se conservan; para volver a asignarla, restaurala desde el listado. También podés duplicarla.</p>}
     {plan.status === "published" && <a href="#asignar-alumno" className="inline-flex rounded-xl bg-primary px-4 py-2 text-sm font-bold text-slate-950">Continuar: asignar a un alumno ↓</a>}
     {plan.status === "published" && <p className="rounded-lg border p-3 text-sm text-muted-foreground">Esta rutina ya está lista para asignar. Si querés modificarla, duplicala; también podés personalizarla para un alumno sin alterar la original.</p>}
     {message && <p role="status" className="rounded-lg border p-3 text-sm">{message}</p>}
     <section className="space-y-3 rounded-2xl border border-slate-300 bg-muted/10 p-4 dark:border-slate-700" aria-label="Seleccionar semana y día">
-      <div className="space-y-1"><h2 className="text-lg font-bold">Organizá tu rutina</h2><p className="text-sm text-muted-foreground">Elegí un día, poné nombre a cada sección y agregá sus ejercicios. Podés copiar los valores a las demás semanas.</p></div>
+      <h2 className="text-base font-bold">Organizá tu rutina</h2>
       <div className="flex flex-wrap gap-2 items-center">
-      <span className="text-sm font-semibold">Semana de entrenamiento:</span>
-      {Array.from({ length: plan.durationWeeks }, (_, i) => <button key={i} type="button" className={button + (week === i ? " border-primary text-primary" : "")} onClick={() => setWeek(i)}>{i + 1}</button>)}
+      <span className="text-sm font-semibold">Semana:</span>
+      <div className="flex min-w-0 max-w-full gap-1.5 overflow-x-auto pb-1">
+      {Array.from({ length: plan.durationWeeks }, (_, i) => <button key={i} type="button" className={button + (week === i ? " border-primary text-primary" : "")} aria-pressed={week === i} onClick={() => setWeek(i)}>{i + 1}</button>)}
+      </div>
     </div>
-    {editable && <details className="rounded-xl border border-slate-300 bg-muted/10 p-4 dark:border-slate-700" aria-label="Progresión semanal avanzada">
-      <summary className="cursor-pointer list-item text-sm font-semibold">Progresión entre semanas (opcional) <span className="ml-2 font-normal text-muted-foreground">· Sin aumentos automáticos por defecto</span></summary>
+    {editable && <details className="rounded-lg border px-3 py-2" aria-label="Progresión semanal avanzada">
+      <summary className="cursor-pointer list-item text-sm font-semibold">Progresión semanal (opcional)</summary>
       <div className="mt-4 space-y-3">
       <h2 className="font-semibold">Automatización semanal</h2>
       <p className="text-sm text-muted-foreground">Las semanas mantienen parámetros independientes. Los cambios se guardan al presionar Guardar borrador.</p>
@@ -230,32 +253,39 @@ export default function PlanEditor({ plan, members, exercises }: { plan: Plan; m
         <p className="mt-2 text-sm text-muted-foreground">Agregá un día para organizar los ejercicios de esta planificación.</p>
         {editable && <button type="button" className={button + " mt-4 border-primary/60 text-primary dark:text-primary"} onClick={() => { setSelectedDay(0); change({ days: [{ title: "Día 1", modality: "strength", blocks: suggestedSections() }] }); }}>+ Crear primer día</button>}
       </div>
-    ) : <nav aria-label="Seleccionar día de entrenamiento" className="flex flex-wrap gap-2 rounded-xl border border-slate-300 p-3 dark:border-slate-700">
+    ) : <nav aria-label="Seleccionar día de entrenamiento" className="flex flex-wrap gap-2">
       {draft.days.map((day, di) => <button type="button" key={di} onClick={() => setSelectedDay(di)} aria-current={selectedDay === di ? "step" : undefined} className={`rounded-lg border px-4 py-2 text-sm font-semibold transition-colors ${selectedDay === di ? "border-primary bg-primary/10 text-primary dark:text-primary" : "border-slate-300 hover:bg-muted dark:border-slate-600"}`}>{day.title.trim() === `Día ${di + 1}` ? day.title : `Día ${di + 1} · ${day.title}`}</button>)}
     </nav>}
     </section>
-    {draft.days.map((day, di) => selectedDay !== di ? null : <section key={di} className="rounded-2xl border border-slate-300 bg-muted/5 p-4 space-y-3 dark:border-slate-700">
+    {draft.days.map((day, di) => selectedDay !== di ? null : <section key={di} className="space-y-3">
       <div className="flex flex-wrap gap-2 items-center">
         <input aria-label="Nombre del día" className={field + " max-w-sm font-semibold"} disabled={!editable} value={day.title} onChange={(e) => updateDay(di, (d) => ({ ...d, title: e.target.value }))}/>
-        {editable && <button className={button} onClick={() => change({ days: draft.days.filter((_, i) => i !== di) })}>Eliminar día</button>}
+        {editable && <button type="button" className={button + " text-rose-500"} onClick={() => {
+          if (!window.confirm("¿Eliminar este día y sus ejercicios?")) return;
+          change({ days: draft.days.filter((_, i) => i !== di) });
+          setSelectedDay(Math.max(0, di - 1));
+        }}>Eliminar día</button>}
       </div>
       {editable && plan.durationWeeks > 1 && <div className="flex flex-wrap items-center justify-between gap-3 rounded-xl border border-primary/30 bg-primary/5 p-3">
-        <div><p className="text-sm font-semibold">Semana {week + 1} de {plan.durationWeeks}</p><p className="text-xs text-muted-foreground">Configurá los ejercicios una vez y aplicá sus valores a las demás semanas. No se duplican ejercicios; después podés ajustar cada semana.</p></div>
+        <p className="text-xs text-muted-foreground">Semana {week + 1} de {plan.durationWeeks} · Copiá los valores de este día sin duplicar ejercicios.</p>
         <button type="button" className={button + " border-primary/60 font-semibold text-primary"} onClick={() => copyDayWeek(di)}>Aplicar configuración a las demás semanas</button>
       </div>}
-      <div className="space-y-1"><h3 className="text-base font-bold">Secciones del día</h3><p className="text-xs text-muted-foreground">Poné el título que prefieras a cada sección (por ejemplo, Entrada en calor, Principal o Abdominales) y agregá ejercicios dentro.</p></div>
-      {day.blocks.map((block, bi) => <details key={bi} open={undefined} className="group rounded-xl border border-slate-300 bg-muted/20 p-3 dark:border-slate-700">
-        <summary className="flex cursor-pointer list-none items-center justify-between gap-3 py-1">
-          <span className="flex min-w-0 items-center gap-3"><span className="flex h-9 w-9 shrink-0 items-center justify-center rounded-lg bg-primary/10 text-xs font-bold text-primary">{bi + 1}</span><span className="min-w-0"><span className="block truncate text-sm font-semibold">{block.title || "Sección sin nombre"}</span><span className="block text-xs text-muted-foreground">{"Ejercicios del día"} · {block.items.length} {block.items.length === 1 ? "ejercicio" : "ejercicios"}{block.items.length === 0 ? " · Pendiente" : ""}</span></span></span>
-          <span className="shrink-0 text-xs font-semibold text-primary group-open:hidden">Abrir y agregar ejercicios +</span><span className="hidden shrink-0 text-xs font-semibold text-primary group-open:inline">Cerrar sección −</span>
-        </summary>
-        <div className="mt-3 space-y-3 border-t border-slate-200 pt-3 dark:border-slate-700">
-        <div className="flex flex-wrap items-end gap-2 border-b border-slate-200 pb-3 dark:border-slate-700">
-          <label className="text-xs text-muted-foreground">Título de la sección<input aria-label="Título de la sección" className={field + " mt-1 max-w-sm"} disabled={!editable} value={block.title} onChange={(e) => updateBlock(di, bi, (b) => ({ ...b, title: e.target.value }))}/></label>
-          <details className="rounded-lg border border-slate-700/40 p-2"><summary className="cursor-pointer text-xs text-muted-foreground">Opciones de sección (tipo y ejecución)</summary><label className="mt-2 block text-xs text-muted-foreground">Tipo de entrenamiento<select aria-label="Tipo de bloque" disabled={!editable} className={field + " max-w-44"} value={block.type} onChange={(e) => updateBlock(di, bi, (b) => ({ ...b, type: e.target.value as PlanBlock["type"] }))}>
-            {["warmup","main","circuit","cooldown","custom"].map((x) => <option key={x} value={x}>{({warmup:"Entrada en calor",main:"Principal",circuit:"Circuito",cooldown:"Vuelta a la calma",custom:"Otro"} as Record<string,string>)[x]}</option>)}
-          </select></label></details>
-          {editable && <button className={button + " text-rose-400"} onClick={() => { if (window.confirm("¿Eliminar este bloque y todos sus ejercicios?")) updateDay(di, (d) => ({ ...d, blocks: d.blocks.filter((_, i) => i !== bi) })); }}>Eliminar sección</button>}
+      {day.blocks.length === 0 && <div className="rounded-xl border border-dashed p-4">
+        <p className="text-sm font-semibold">Agregá una sección para empezar</p>
+        {editable && <div className="mt-3 flex flex-wrap gap-2">
+          {suggestedSections().map(section => <button type="button" key={section.type} className={button + " text-primary"} onClick={() => updateDay(di, d => ({ ...d, blocks: [...d.blocks, section] }))}>+ {section.title}</button>)}
+          <button type="button" className={button + " text-primary"} onClick={() => updateDay(di, d => ({ ...d, blocks: [...d.blocks, { title: "Circuito", type: "circuit", items: [] }] }))}>+ Circuito</button>
+        </div>}
+      </div>}
+      {day.blocks.map((block, bi) => <section key={bi} className="rounded-xl border border-border bg-card p-3 sm:p-4 space-y-3">
+        <div className="flex flex-wrap items-center gap-2">
+          <span className="rounded-md bg-primary/10 px-2 py-1 text-xs font-semibold text-primary">{bi + 1}</span>
+          <input aria-label="Título de la sección" className={compactField + " flex-1 min-w-[140px] font-semibold"} disabled={!editable} value={block.title} onChange={e => updateBlock(di, bi, b => ({ ...b, title: e.target.value }))}/>
+          <span className="text-xs text-muted-foreground">{block.items.length} {block.items.length === 1 ? "ejercicio" : "ejercicios"}</span>
+          <label className="text-xs text-muted-foreground"><span className="sr-only">Tipo de entrenamiento</span><select aria-label="Tipo de bloque" disabled={!editable} className={compactField + " w-auto max-w-full"} value={block.type} onChange={e => updateBlock(di, bi, b => ({ ...b, type: e.target.value as PlanBlock["type"] }))}>
+            {Object.entries(blockLabels).map(([value, label]) => <option key={value} value={value}>{label}</option>)}
+          </select></label>
+          {editable && <button className={button + " text-rose-400"} onClick={() => { if (window.confirm("¿Eliminar este bloque y todos sus ejercicios?")) updateDay(di, (d) => ({ ...d, blocks: d.blocks.filter((_, i) => i !== bi) })); }}>Eliminar</button>}
         </div>
         {block.type === "main" && <details className="rounded-xl border border-primary/30 bg-primary/5 p-3"><summary className="cursor-pointer text-sm font-medium">Opciones avanzadas: biseries y triseries</summary><div className="mt-3 space-y-3">
           <div><h3 className="text-sm font-semibold">Cómo se ejecuta este bloque</h3><p className="text-xs text-muted-foreground">Agrupá los ejercicios y definí el descanso al terminar cada vuelta. No modifica las series, repeticiones ni RIR que ya cargaste.</p></div>
@@ -311,37 +341,16 @@ export default function PlanEditor({ plan, members, exercises }: { plan: Plan; m
           <p className="text-xs text-muted-foreground">Agregá los ejercicios debajo en el orden de ejecución. Guardá los cambios para conservar la configuración.</p>
         </div>}
         {block.items.length === 0 && <p className="rounded-lg border border-dashed border-primary/30 p-3 text-xs text-muted-foreground">Esta sección está vacía. Agregá el primer ejercicio con el botón de abajo.</p>}
-        {block.items.map((item, ii) => { const rx = item.prescriptions[week] || {}; return <details key={item.key} className="group/exercise relative rounded-xl border border-slate-300 bg-background p-2.5 shadow-sm dark:border-slate-700">
-          <summary className="flex min-w-0 cursor-pointer list-none items-center gap-3 pr-20">
-            {item.imageUrl ? <img src={item.imageUrl} alt={"Demostración de " + item.title} className="h-10 w-10 shrink-0 rounded-lg border border-slate-200 bg-slate-100 object-contain dark:border-slate-700" /> : <span aria-hidden="true" className="flex h-10 w-10 shrink-0 items-center justify-center rounded-lg bg-muted text-[10px] text-muted-foreground">Sin imagen</span>}
-            <span className="min-w-0 flex-1">
-              <span className="block truncate text-sm font-semibold">{ii + 1}. {item.title || "Ejercicio sin nombre"}</span>
-              <span className="block truncate text-xs text-muted-foreground">{block.type === "circuit" ? "Circuito · configuración por tiempo" : [
-                rx.sets !== undefined && rx.reps ? rx.sets + " × " + rx.reps + " repeticiones" : rx.sets !== undefined ? rx.sets + " series" : rx.reps ? rx.reps + " repeticiones" : null,
-                rx.restSeconds !== undefined ? "Descanso " + rx.restSeconds + " s" : null,
-                rx.rir !== undefined && rx.rir !== "" ? "RIR " + rx.rir : null,
-              ].filter(Boolean).join(" · ") || "Sin parámetros"}{item.instructions ? " · Con indicaciones" : ""}</span>
-            </span>
-            <span className="shrink-0 text-xs font-semibold text-primary group-open/exercise:hidden">Editar +</span>
-            <span className="hidden shrink-0 text-xs font-semibold text-primary group-open/exercise:inline">Cerrar −</span>
-          </summary>
-          {editable && <div className="absolute right-3 top-5 flex shrink-0 items-center gap-1" aria-label="Ordenar ejercicios">
-            <button type="button" aria-label={"Subir " + (item.title || "ejercicio")} title="Subir ejercicio" disabled={ii === 0} className={button + " disabled:cursor-not-allowed disabled:opacity-30"} onClick={() => updateBlock(di, bi, b => { const items = [...b.items]; [items[ii - 1], items[ii]] = [items[ii], items[ii - 1]]; return { ...b, items }; })}>↑</button>
-            <button type="button" aria-label={"Bajar " + (item.title || "ejercicio")} title="Bajar ejercicio" disabled={ii === block.items.length - 1} className={button + " disabled:cursor-not-allowed disabled:opacity-30"} onClick={() => updateBlock(di, bi, b => { const items = [...b.items]; [items[ii], items[ii + 1]] = [items[ii + 1], items[ii]]; return { ...b, items }; })}>↓</button>
-          </div>}
-          <div className="mt-3 space-y-3 border-t border-slate-200 pt-3 dark:border-slate-700">
-          <div className="flex items-center justify-between gap-2">
-            <p className="text-xs font-semibold text-primary">Ejercicio {ii + 1} · Semana {week + 1}</p>
-            {editable && <button type="button" className="text-xs text-rose-400 hover:underline" onClick={() => updateBlock(di, bi, (b) => ({ ...b, items: b.items.filter((_, i) => i !== ii) }))}>Quitar ejercicio</button>}
-          </div>
-          {editable && day.blocks.length > 1 && <label className="block text-xs font-medium text-muted-foreground">Mover ejercicio a otro bloque
-            <select aria-label={"Mover " + (item.title || "ejercicio") + " a otro bloque"} className={field + " mt-1"} value={bi} onChange={e => moveItem(di, bi, ii, Number(e.target.value))}>
-              {day.blocks.map((target, targetIndex) => <option key={targetIndex} value={targetIndex}>{targetIndex + 1}. {target.title || "Bloque sin nombre"}{targetIndex === bi ? " (actual)" : ""}</option>)}
-            </select>
-          </label>}
-          <div className="grid gap-2 sm:grid-cols-4">
-            <label className="text-xs font-medium text-muted-foreground sm:col-span-4">Nombre del ejercicio
-              <input list={`exercise-catalog-${di}-${bi}-${ii}`} className={field + " mt-1"} disabled={!editable} placeholder="Buscar o escribir ejercicio" value={item.title} onChange={(e) => {
+        {block.items.length > 0 && <div className="hidden lg:grid lg:grid-cols-[minmax(0,1fr)_96px] gap-2 px-2 text-xs font-medium text-muted-foreground">
+          <div className={block.type === "circuit" ? "" : exerciseGrid}>
+            <span>Ejercicio</span>{block.type !== "circuit" && <><span>Series</span><span>Reps</span><span>Pausa (s)</span><span>RIR</span></>}
+          </div><span>Opciones</span>
+        </div>}
+        {block.items.map((item, ii) => { const rx = item.prescriptions[week] || {}; return <div key={item.key} className="rounded-lg border border-border bg-background/60 p-2 space-y-1">
+          <div className="grid gap-2 lg:grid-cols-[minmax(0,1fr)_96px] lg:items-start">
+            <div className={block.type === "circuit" ? "grid grid-cols-2 sm:grid-cols-4 lg:grid-cols-1" : exerciseGrid}>
+            <label className="min-w-0 col-span-2 sm:col-span-4 lg:col-span-1 text-xs font-medium text-muted-foreground"><span className="lg:sr-only">Nombre del ejercicio</span>
+              <input list={`exercise-catalog-${di}-${bi}-${ii}`} id={"exercise-name-" + item.key} aria-label="Nombre del ejercicio" aria-invalid={!item.title.trim() || undefined} className={compactField} disabled={!editable} placeholder="Buscar o escribir ejercicio" value={item.title} title={item.title} onChange={(e) => {
                 const name = e.target.value;
                 const ex = exercises.find(x => x.name.toLocaleLowerCase() === name.toLocaleLowerCase());
                 updateItem(di, bi, ii, current => ({ ...current, title: name, imageUrl: ex?.imageUrl ?? current.imageUrl, instructions: ex?.instructions ?? current.instructions }));
@@ -349,20 +358,42 @@ export default function PlanEditor({ plan, members, exercises }: { plan: Plan; m
               <datalist id={`exercise-catalog-${di}-${bi}-${ii}`}>{exercises.map(ex => <option key={ex.id} value={ex.name}/>)}</datalist>
             </label>
             {block.type !== "circuit" && <>
-            <label className="text-xs font-medium text-muted-foreground">Series
-              <input aria-label="Series" type="number" min={0} className={field + " mt-1"} disabled={!editable} value={rx.sets ?? ""} onChange={e => updateRx(di,bi,ii,{sets:e.target.value === "" ? undefined : Number(e.target.value)})}/>
+            <label className="min-w-0 text-xs font-medium text-muted-foreground"><span className="lg:sr-only">Series</span>
+              <input aria-label="Series" type="number" min={0} className={compactField} disabled={!editable} value={rx.sets ?? ""} onChange={e => updateRx(di,bi,ii,{sets:e.target.value === "" ? undefined : Number(e.target.value)})}/>
             </label>
-            <label className="text-xs font-medium text-muted-foreground">Repeticiones
-              <input aria-label="Repeticiones" className={field + " mt-1"} disabled={!editable} value={rx.reps ?? ""} onChange={e => updateRx(di,bi,ii,{reps:e.target.value})}/>
+            <label className="min-w-0 text-xs font-medium text-muted-foreground"><span className="lg:sr-only">Reps</span>
+              <input aria-label="Repeticiones" className={compactField} disabled={!editable} value={rx.reps ?? ""} onChange={e => updateRx(di,bi,ii,{reps:e.target.value})}/>
             </label>
-            <label className="text-xs font-medium text-muted-foreground">Descanso (seg)
-              <input aria-label="Pausa en segundos" type="number" min={0} className={field + " mt-1"} disabled={!editable} value={rx.restSeconds ?? ""} onChange={e => updateRx(di,bi,ii,{restSeconds:e.target.value === "" ? undefined : Number(e.target.value)})}/>
+            <label className="min-w-0 text-xs font-medium text-muted-foreground"><span className="lg:sr-only">Pausa (s)</span>
+              <input aria-label="Pausa en segundos" type="number" min={0} className={compactField} disabled={!editable} value={rx.restSeconds ?? ""} onChange={e => updateRx(di,bi,ii,{restSeconds:e.target.value === "" ? undefined : Number(e.target.value)})}/>
             </label>
-            <label className="text-xs font-medium text-muted-foreground">RIR (opcional)
-              <input aria-label="RIR" className={field + " mt-1"} disabled={!editable} placeholder="Ej.: 2" value={rx.rir ?? ""} onChange={e => updateRx(di,bi,ii,{rir:e.target.value})}/>
+            <label className="min-w-0 text-xs font-medium text-muted-foreground"><span className="lg:sr-only">RIR</span>
+              <input aria-label="RIR" className={compactField} disabled={!editable} placeholder="Ej.: 2" value={rx.rir ?? ""} onChange={e => updateRx(di,bi,ii,{rir:e.target.value})}/>
             </label>
             </>}
+
+            </div>
+            <div className="flex flex-wrap items-center justify-between gap-1 lg:justify-end">
+              <span className="text-xs tabular-nums text-muted-foreground">#{ii + 1}</span>
+              {editable && <button type="button" aria-label={"Quitar " + (item.title || "ejercicio")} title="Quitar ejercicio" className="rounded-md px-2 py-2 text-xs font-medium text-rose-500 hover:bg-rose-500/10" onClick={() => { if (window.confirm("¿Quitar este ejercicio?")) updateBlock(di, bi, b => ({ ...b, items: b.items.filter((_, i) => i !== ii) })); }}>Quitar</button>}
+            </div>
           </div>
+          <details className="group/exercise">
+            <summary className="cursor-pointer rounded-md px-1 py-1 text-xs font-medium text-primary">Más opciones{item.instructions ? " · Con indicaciones" : ""}{item.imageUrl ? " · Con imagen" : ""}</summary>
+            <div className="mt-2 space-y-3 border-t pt-3">
+              <div className="flex flex-wrap items-center justify-between gap-2">
+                {item.imageUrl && <img src={item.imageUrl} alt={"Demostración de " + item.title} className="h-16 w-16 rounded-lg border bg-muted object-contain"/>}
+                <span className="text-xs text-muted-foreground">Ejercicio {ii + 1} · Semana {week + 1}</span>
+          {editable && <div className="flex shrink-0 items-center gap-1" aria-label="Ordenar ejercicios">
+            <button type="button" aria-label={"Subir " + (item.title || "ejercicio")} title="Subir ejercicio" disabled={ii === 0} className={button + " disabled:cursor-not-allowed disabled:opacity-30"} onClick={() => updateBlock(di, bi, b => { const items = [...b.items]; [items[ii - 1], items[ii]] = [items[ii], items[ii - 1]]; return { ...b, items }; })}>↑</button>
+            <button type="button" aria-label={"Bajar " + (item.title || "ejercicio")} title="Bajar ejercicio" disabled={ii === block.items.length - 1} className={button + " disabled:cursor-not-allowed disabled:opacity-30"} onClick={() => updateBlock(di, bi, b => { const items = [...b.items]; [items[ii], items[ii + 1]] = [items[ii + 1], items[ii]]; return { ...b, items }; })}>↓</button>
+          </div>}
+              </div>
+          {editable && day.blocks.length > 1 && <label className="block text-xs font-medium text-muted-foreground">Mover ejercicio a otro bloque
+            <select aria-label={"Mover " + (item.title || "ejercicio") + " a otro bloque"} className={field + " mt-1"} value={bi} onChange={e => moveItem(di, bi, ii, Number(e.target.value))}>
+              {day.blocks.map((target, targetIndex) => <option key={targetIndex} value={targetIndex}>{targetIndex + 1}. {target.title || "Bloque sin nombre"}{targetIndex === bi ? " (actual)" : ""}</option>)}
+            </select>
+          </label>}
           <details className="rounded-lg border border-slate-300 bg-muted/10 p-3 dark:border-slate-700">
             <summary className="cursor-pointer text-sm font-semibold text-cyan-700 dark:text-primary">Indicaciones e imagen (opcional)</summary>
             <div className="mt-3">
@@ -422,10 +453,15 @@ export default function PlanEditor({ plan, members, exercises }: { plan: Plan; m
             </details>
           </div>
           </details>}
-          </div>
-        </details>; })}
+            </div>
+          </details>
+        </div>; })}
         {editable && <div className="flex flex-wrap gap-2 items-center">
-          <button type="button" className="rounded-lg bg-primary px-3 py-2 text-sm font-semibold text-black disabled:opacity-50" onClick={() => updateBlock(di, bi, (b) => ({ ...b, items: [...b.items, blank(plan.durationWeeks)] }))}>+ Agregar ejercicio</button>
+          <button type="button" className="rounded-lg bg-primary px-3 py-2 text-sm font-semibold text-black disabled:opacity-50" onClick={() => {
+            const item = blank(plan.durationWeeks);
+            updateBlock(di, bi, b => ({ ...b, items: [...b.items, item] }));
+            requestAnimationFrame(() => document.getElementById("exercise-name-" + item.key)?.focus());
+          }}>+ Agregar ejercicio</button>
           {exercises.length > 0 && <select aria-label="Agregar ejercicio desde mi biblioteca" className={field + " max-w-xs"} value="" onChange={(e) => {
             const ex = exercises.find(x => x.id === Number(e.target.value));
             if (!ex) return;
@@ -435,19 +471,26 @@ export default function PlanEditor({ plan, members, exercises }: { plan: Plan; m
             {exercises.map(ex => <option key={ex.id} value={ex.id}>{ex.name}</option>)}
           </select>}
         </div>}
-        </div>
-      </details>)}
-      {editable && <div className="flex flex-wrap items-center gap-2 rounded-xl border border-dashed border-primary/40 p-3">
-        <button type="button" className="rounded-lg border border-primary/60 px-3 py-2 text-sm font-semibold text-primary" onClick={() => updateDay(di, d => ({ ...d, blocks: [...d.blocks, { title: "Nueva sección", type: "custom", items: [] }] }))}>+ Agregar otra sección</button>
-        <span className="text-xs text-muted-foreground">Podés cambiarle el nombre y agregar ejercicios. Las secciones sugeridas son opcionales.</span>
+      </section>)}
+      {editable && <div className="flex flex-wrap gap-2">
+        <button type="button" className={button + " border-primary/60 text-primary"} onClick={() => updateDay(di, d => ({ ...d, blocks: [...d.blocks, { title: "Nueva sección", type: "custom", items: [] }] }))}>+ Sección personalizada</button>
+        {day.blocks.length > 0 && <select aria-label="Agregar sección por tipo" className={field + " max-w-xs"} value="" onChange={e => {
+          const type = e.target.value as PlanBlock["type"];
+          if (!type || !Object.prototype.hasOwnProperty.call(blockLabels, type)) return;
+          updateDay(di, d => ({ ...d, blocks: [...d.blocks, { title: blockLabels[type], type, items: [] }] }));
+        }}>
+          <option value="">+ Agregar sección por tipo</option>
+          {Object.entries(blockLabels).map(([value, label]) => <option key={value} value={value}>{label}</option>)}
+        </select>}
       </div>}
     </section>)}
     {plan.status === "published" && <section id="asignar-alumno" className="rounded-xl border border-primary/30 bg-primary/5 p-5 space-y-3">
       <p className="text-xs font-bold uppercase tracking-wider text-primary">Paso 3 de 3</p><h2 className="text-lg font-bold">Asignar a alumnos</h2>
       <p className="text-sm text-muted-foreground">Elegí el alumno que va a recibir esta rutina. La asignación no modifica la rutina original.</p>
-      <label className="flex items-center gap-2 text-sm"><input type="checkbox" checked={personalize} onChange={(e) => { setPersonalize(e.target.checked); setDraft(structuredClone(plan.draft)); }}/> Personalizar ejercicios y cargas para este alumno antes de asignar</label>
+      <label className="flex items-center gap-2 text-sm"><input type="checkbox" checked={personalize} onChange={(e) => { setPersonalize(e.target.checked); setDraft(structuredClone(plan.draft)); setPreview(null); setSelectedDay(0); }}/> Personalizar ejercicios y cargas para este alumno antes de asignar</label>
       <select aria-label="Alumno" className={field} value={memberId} onChange={(e) => setMemberId(Number(e.target.value))}>{members.map((m) => <option key={m.id} value={m.id}>{m.name}</option>)}</select>
-      <button className={button} disabled={pending || !memberId} onClick={() => run(() => assignTrainingPlan(plan.id, memberId, personalize ? draft : undefined), undefined, `Rutina asignada correctamente a ${members.find(m => m.id === memberId)?.name || "este alumno"}.`)}>Confirmar asignación</button>
+      <button className={button} disabled={pending || !memberId} onClick={() => { if (personalize && !checkExerciseNames()) return; run(() => assignTrainingPlan(plan.id, memberId, personalize ? draft : undefined), () => { setPersonalize(false); setDraft(structuredClone(plan.draft)); setPreview(null); setSelectedDay(0); }, `Rutina asignada correctamente a ${members.find(m => m.id === memberId)?.name || "este alumno"}.`); }}>Confirmar asignación</button>
     </section>}
   </main>;
 }
+
