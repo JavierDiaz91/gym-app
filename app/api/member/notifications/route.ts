@@ -1,6 +1,7 @@
 import { NextResponse } from "next/server";
 import { getSession } from "@/app/actions";
 import { sql } from "@/lib/db";
+import { notificationInboxQuery } from "@/lib/notification-inbox";
 import { membershipNotificationEvents, type PaidPeriod } from "@/lib/member-notification-events";
 
 export const dynamic = "force-dynamic";
@@ -60,14 +61,9 @@ export async function GET() {
         `;
       }
     }
-    const [items, counts] = await Promise.all([
-      sql`SELECT id::text, event_type, title, message, read_at, created_at
-          FROM public.member_notifications WHERE gym_id = ${gymId} AND member_id = ${memberId}
-          ORDER BY created_at DESC, id DESC LIMIT 100`,
-      sql`SELECT count(*)::integer AS unread FROM public.member_notifications
-          WHERE gym_id = ${gymId} AND member_id = ${memberId} AND read_at IS NULL`,
-    ]);
-    return NextResponse.json({ items, unread: counts[0].unread }, { headers });
+    const { query, parameters } = notificationInboxQuery({ kind: "member", gymId, memberId });
+    const [inbox] = await sql.query(query, parameters);
+    return NextResponse.json({ items: inbox.items, unread: inbox.unread }, { headers });
   } catch (error) {
     console.error("Member notifications load failed", error instanceof Error ? error.message : "unknown");
     return NextResponse.json({ error: "No se pudieron cargar las notificaciones" }, { status: 500, headers });
