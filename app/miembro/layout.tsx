@@ -1,5 +1,6 @@
 import React from "react";
 import MemberSidebar from "@/components/member/sidebar";
+import { MemberNotificationCenter } from "@/components/member/notification-center";
 import { getSession } from "@/app/actions";
 import { redirect } from "next/navigation";
 import { sql } from "@/lib/db";
@@ -82,6 +83,9 @@ export default async function MemberLayout({
       />
 
       <main className="flex-1 w-full min-w-0 p-4 md:p-8 overflow-y-auto">
+        <div className="mx-auto mb-2 flex w-full max-w-6xl justify-end">
+          <MemberNotificationCenter key={`${session.gymId}:${session.id}`} />
+        </div>
         {children}
       </main>
     </div>
