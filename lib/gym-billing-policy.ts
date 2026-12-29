@@ -56,7 +56,7 @@ function parseDate(value: string): Date {
 function iso(date: Date) { return date.toISOString().slice(0, 10); }
 function dayDiff(a: Date, b: Date) { return Math.round((a.getTime() - b.getTime()) / DAY_MS); }
 function monthEnd(year: number, month: number) { return new Date(Date.UTC(year, month + 1, 0)).getUTCDate(); }
-function roundedRatio(n: bigint, d: bigint) { return Number((n * 2n + d) / (d * 2n)); }
+function roundedRatio(n: bigint, d: bigint) { return Number((n * BigInt(2) + d) / (d * BigInt(2))); }
 
 export function argentinaBillingDate(now = new Date()): string {
   const parts = new Intl.DateTimeFormat("en-CA", { timeZone: "America/Argentina/Buenos_Aires", year: "numeric", month: "2-digit", day: "2-digit" }).formatToParts(now);
@@ -91,7 +91,7 @@ export function simulateBillingPolicy(input: BillingPolicy, planCents: number, s
   if (chargeableDays && p.surchargeMode !== "none") {
     const cap = BigInt(p.capCents);
     const raw = p.surchargeMode === "percent"
-      ? BigInt(roundedRatio(BigInt(principalCents) * BigInt(p.rateBasisPoints), 10_000n))
+      ? BigInt(roundedRatio(BigInt(principalCents) * BigInt(p.rateBasisPoints), BigInt(10_000)))
       : BigInt(p.surchargeCents) * BigInt(p.surchargeMode === "daily" ? chargeableDays : 1);
     surchargeCents = Number(raw > cap ? cap : raw);
   }
