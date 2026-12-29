@@ -2,6 +2,7 @@
 
 import React, { useState, useEffect } from "react";
 import { useRouter } from "next/navigation";
+import BillingPolicyDraft from "./BillingPolicyDraft";
 import GymQrPrint from "@/components/admin/GymQrPrint";
 import { QRCodeSVG } from "qrcode.react";
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
@@ -10,7 +11,7 @@ import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { Switch } from "@/components/ui/switch";
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
-import { QrCode, Copy, Check, Loader2, Plus, Trash2, Building2, Clock, Bell, Settings, Save } from "lucide-react";
+import { QrCode, Copy, Check, Loader2, Plus, Trash2, Building2, Clock, Bell, Settings, Save, Wallet } from "lucide-react";
 import { toast } from "sonner";
 
 const SETTINGS_URL = "/api/admin/gym-settings";
@@ -39,7 +40,7 @@ interface FeriadoUI {
   motivo: string;
 }
 
-export default function ConfiguracionClient({ gymId }: { gymId: number }) {
+export default function ConfiguracionClient({ gymId, billingPolicyDraftsEnabled = false }: { gymId: number; billingPolicyDraftsEnabled?: boolean }) {
   const router = useRouter();
   const [baseUrl, setBaseUrl] = useState<string>("");
   const [mounted, setMounted] = useState<boolean>(false);
@@ -306,14 +307,16 @@ export default function ConfiguracionClient({ gymId }: { gymId: number }) {
       </section>
 
       <Tabs defaultValue="general" className="space-y-6">
-        <TabsList className="bg-card border p-1.5 rounded-2xl !grid !h-auto w-full grid-cols-2 gap-1.5 sm:grid-cols-4">
+        <TabsList className={`bg-card border p-1.5 rounded-2xl !grid !h-auto w-full grid-cols-2 gap-1.5 ${billingPolicyDraftsEnabled ? "sm:grid-cols-3 xl:grid-cols-5" : "sm:grid-cols-4"}`}>
           <TabsTrigger value="general" className="min-w-0 h-11 gap-2 rounded-xl text-xs sm:text-sm data-[state=active]:bg-primary/10 data-[state=active]:text-primary"><Building2 className="size-4 shrink-0" />General</TabsTrigger>
           <TabsTrigger value="qr" className="min-w-0 h-11 gap-2 rounded-xl text-xs sm:text-sm data-[state=active]:bg-primary/10 data-[state=active]:text-primary"><QrCode className="size-4 shrink-0" />Acceso / QR</TabsTrigger>
           <TabsTrigger value="horarios" className="min-w-0 h-11 gap-2 rounded-xl text-xs sm:text-sm data-[state=active]:bg-primary/10 data-[state=active]:text-primary"><Clock className="size-4 shrink-0" />Horarios</TabsTrigger>
           <TabsTrigger value="notificaciones" className="min-w-0 h-11 gap-2 rounded-xl text-xs sm:text-sm data-[state=active]:bg-primary/10 data-[state=active]:text-primary"><Bell className="size-4 shrink-0" />Notificaciones</TabsTrigger>
+          {billingPolicyDraftsEnabled && <TabsTrigger value="billing-policy" className="min-w-0 h-11 gap-2 rounded-xl text-xs sm:text-sm data-[state=active]:bg-primary/10 data-[state=active]:text-primary"><Wallet className="size-4 shrink-0" />Cobranza</TabsTrigger>}
         </TabsList>
 
         {/* Pestaña: GENERAL */}
+        {billingPolicyDraftsEnabled && <TabsContent value="billing-policy"><BillingPolicyDraft /></TabsContent>}
         <TabsContent value="general">
           <Card className="rounded-2xl bg-card border-border text-foreground shadow-sm">
             <CardHeader>
@@ -638,3 +641,4 @@ export default function ConfiguracionClient({ gymId }: { gymId: number }) {
     </div>
   );
 }
+

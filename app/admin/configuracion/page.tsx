@@ -8,5 +8,6 @@ export default async function ConfiguracionPage() {
     redirect("/login");
   }
 
-  return <ConfiguracionClient gymId={session.gymId} />;
+  return <ConfiguracionClient gymId={session.gymId} billingPolicyDraftsEnabled={process.env.ENABLE_GYM_BILLING_POLICY_DRAFTS === "true"} />;
 }
+
